@@ -37,6 +37,14 @@ npm run dev:all -- --configured
 
 The configured web app normally opens at `http://127.0.0.1:5173`. Start without `-- --configured` if you want incomplete local settings to fall back to the isolated showcase. Provider outages and production never switch a running configured app to demo. A successful startup checks configuration shape, not provider health.
 
+### Deploy to Vercel with direct Gemini
+
+Deploy from the repository root with the included Vercel configuration. In Vercel's project environment settings, select the environment you're deploying (Preview or Production):
+
+- Set `LLM_DRIVER=direct` and add `GEMINI_API_KEY` as a server-only secret. Direct is the default if the driver is omitted. Set `GEMINI_MODEL` and `GEMINI_EMBEDDING_MODEL` to supported model IDs if your project needs overrides. Leave `FUNCTIONS_BASE_URL` and `CLOUD_AI_SHARED_TOKEN` unset; only explicit `LLM_DRIVER=cloud` uses them.
+- Keep the hosted Firebase/Auth/Firestore/Storage settings, MFA and phone verification, and the JWT and upload encryption secrets. Use server-only `FIREBASE_SERVICE_ACCOUNT_JSON`, not a path on your Windows PC. Set `PUBLIC_BASE_URL` and `CORS_ORIGINS` to the exact HTTPS app origin (no wildcard).
+- Redeploy after changing variables. Open `/api/health` on the new deployment and expect `{"status":"ok"}`. That checks startup only; verify sign-in, storage, and AI separately with fictional records.
+
 ### Sign-in security
 
 - All six roles can open **Settings → Change password** and update their own password after confirming the current one. The app ends existing sessions; enrolled PINs, passkeys, and authenticators stay in place.

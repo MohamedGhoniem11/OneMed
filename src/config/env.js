@@ -206,12 +206,12 @@ if (otpDevDelivery && (nodeEnv !== "test" || persistence !== "local" || authProv
   throw new ConfigError("AUTH_OTP_DEV_DELIVERY is only available in isolated local tests.");
 }
 
-const llmDriver = readEnum("LLM_DRIVER", ["direct", "cloud"], nodeEnv === "production" ? "cloud" : "direct");
+const llmDriver = readEnum("LLM_DRIVER", ["direct", "cloud"], "direct");
 const firebaseStorageBucket = readString("FIREBASE_STORAGE_BUCKET");
-const configuredFunctionsUrl = readString("FUNCTIONS_BASE_URL");
+const configuredFunctionsUrl = llmDriver === "cloud" ? readString("FUNCTIONS_BASE_URL") : "";
 const functionsBaseUrl = configuredFunctionsUrl
   ? readHttpUrl("FUNCTIONS_BASE_URL", configuredFunctionsUrl).href.replace(/\/+$/, "") : "";
-const cloudAiSharedToken = readString("CLOUD_AI_SHARED_TOKEN");
+const cloudAiSharedToken = llmDriver === "cloud" ? readString("CLOUD_AI_SHARED_TOKEN") : "";
 if (llmDriver === "cloud") {
   if (!functionsBaseUrl) throw new ConfigError("FUNCTIONS_BASE_URL is required when LLM_DRIVER is cloud.");
   const url = new URL(functionsBaseUrl);
@@ -239,13 +239,12 @@ if (nodeEnv === "production") {
     FIREBASE_API_KEY: Boolean(readString("FIREBASE_API_KEY")),
     FIREBASE_SERVICE_ACCOUNT_JSON_or_file: firebaseConfigured,
     FIREBASE_STORAGE_BUCKET: Boolean(firebaseStorageBucket),
-    FUNCTIONS_BASE_URL: Boolean(functionsBaseUrl),
+    ...(llmDriver === "direct" && { GEMINI_API_KEY: Boolean(geminiApiKey) }),
     FIREBASE_PHONE_AUTH: firebasePhoneAuth,
   };
   const missing = Object.entries(required).filter(([, ok]) => !ok).map(([key]) => key);
   if (missing.length) throw new ConfigError(`Production configuration is incomplete: ${missing.join(", ")}`);
   if (storageDriver !== "firebase") throw new ConfigError("STORAGE_DRIVER=firebase is required in production");
-  if (llmDriver !== "cloud") throw new ConfigError("LLM_DRIVER=cloud is required in production");
   if (readBool("RATE_LIMIT_DISABLED", false)) throw new ConfigError("RATE_LIMIT_DISABLED must be false in production");
 }
 
