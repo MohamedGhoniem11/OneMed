@@ -10,7 +10,3 @@ export function getIdp() {
   }
   return instance;
 }
-
-export function resetIdpForTests() {
-  instance = null;
-}

@@ -13,12 +13,17 @@ export const list = send((req) =>
     patientId: req.query.patientId,
     lifecycle: req.query.lifecycle,
     limit: parseLimit(req.query.limit),
+    startAfter: typeof req.query.startAfter === "string" ? req.query.startAfter : undefined,
   }),
 );
 
-export const pending = send(() => service.pendingReview());
+export const pending = send((req) => service.pendingReview(req));
 
-export const getOne = send((req) => service.getVisibleRecord(req, req.params.id));
+export const getOne = send(async (req) => {
+  const record = await service.getVisibleRecord(req, req.params.id, { allowHospital: true });
+  req.patientId = record.patientId;
+  return record;
+});
 
 export const ingestFile = send(async (req) => {
   const result = await service.ingestFile(req);
@@ -52,6 +57,7 @@ export async function downloadOriginal(req, res, next) {
   try {
     const record = await service.getVisibleRecord(req, req.params.id);
     if (!record.uploadId) return res.status(404).json({ message: "No original file for this record", requestId: req.id });
+    req.patientId = record.patientId;
     const { metadata, buffer } = await readEncrypted(record.uploadId);
     await auditRequest(req, {
       action: "record_downloaded",

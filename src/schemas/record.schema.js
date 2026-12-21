@@ -63,13 +63,12 @@ export const manualRecordSchema = {
   },
 };
 
-/** Manual review of a low-confidence extraction. */
+/** Review of a document before publication. */
 export const reviewSchema = {
   fields: {
     values: {
       type: "array",
       required: true,
-      min: 1,
       max: 200,
       of: {
         type: "object",
@@ -83,6 +82,7 @@ export const reviewSchema = {
         },
       },
     },
+    observedAt: { type: "string", max: 40 },
     note: { type: "string", max: 500 },
   },
 };

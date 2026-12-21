@@ -1,23 +1,32 @@
 import * as service from "../services/consent.service.js";
 import { auditRequest } from "../services/audit.service.js";
-import { getStore } from "../store/index.js";
+import { hospitalRecordGrants } from "../services/hospital-consent.service.js";
+import { searchRecipients as directory } from "../services/consent-recipient.service.js";
 import { validate } from "../utils/schema.js";
-import { consentGrantSchema } from "../schemas/consent.schema.js";
+import { consentGrantSchema, recipientSearchSchema } from "../schemas/consent.schema.js";
 import { httpError } from "../utils/http-error.js";
 
-async function ownedByPatient(req, patientId) {
-  const patient = await getStore().get("patients", patientId);
-  if (!patient) throw httpError(404, "Patient not found");
-  return patient;
+function clean(schema, body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)
+      || Object.keys(body).some(key => !Object.hasOwn(schema.fields, key))) {
+    throw httpError(400, "Unsupported consent fields");
+  }
+  return validate(schema, body);
+}
+
+export async function searchRecipients(req, res, next) {
+  try {
+    if (req.userRecord?.status !== "active") throw httpError(403, "Active patient required");
+    const query = clean(recipientSearchSchema, req.body);
+    res.json({ recipients: await directory(query) });
+  } catch (err) { next(err); }
 }
 
 export async function listMine(req, res, next) {
   try {
-    const patientId = req.params.id || req.user.uid;
-    if (req.params.id && req.user.role !== "admin" && req.user.uid !== req.params.id) {
-      throw httpError(403, "Forbidden");
-    }
-    const consents = await service.listForPatient(patientId);
+    const patientId = req.user.uid;
+    req.patientId = patientId;
+    const consents = await service.patientHistory(patientId);
     res.json({ consents });
   } catch (err) {
     next(err);
@@ -26,16 +35,17 @@ export async function listMine(req, res, next) {
 
 export async function grant(req, res, next) {
   try {
-    const data = validate(consentGrantSchema, req.body);
+    const data = clean(consentGrantSchema, req.body);
+    if (!data.purpose) throw httpError(400, "A purpose is required for direct consent");
     const patientId = req.user.uid;
-    await ownedByPatient(req, patientId);
+    req.patientId = patientId;
     const consent = await service.grant(patientId, data);
     await auditRequest(req, {
       action: "consent_granted",
       resourceType: "consent",
       resourceId: consent.id,
       patientId,
-      purpose: data.purpose ?? "",
+      metadata: { source: "patient_direct", scope: consent.scope },
     });
     res.status(201).json({ consent });
   } catch (err) {
@@ -45,13 +55,10 @@ export async function grant(req, res, next) {
 
 export async function revoke(req, res, next) {
   try {
-    const existing = await service.getById(req.params.id);
-    if (!existing) throw httpError(404, "Consent not found");
-    if (existing.patientId !== req.user.uid && req.user.role !== "admin") {
-      throw httpError(403, "Only the patient or an administrator may revoke this consent");
-    }
-    const consent = await service.revoke(req.params.id, req.body?.reason ?? "");
-    await auditRequest(req, {
+    const { reason } = clean({ fields: { reason: { type: "string", max: 300 } } }, req.body ?? {});
+    const { consent, changed } = await service.revoke(req.user.uid, req.params.id, reason);
+    req.patientId = req.user.uid;
+    if (changed) await auditRequest(req, {
       action: "consent_revoked",
       resourceType: "consent",
       resourceId: consent.id,
@@ -65,10 +72,8 @@ export async function revoke(req, res, next) {
 
 export async function listForGrantee(req, res, next) {
   try {
-    const granteeType = req.user.role === "doctor" ? "doctor" : "institution";
-    const granteeId = granteeType === "doctor" ? req.user.uid : req.affiliation?.institutionId;
-    if (!granteeId) throw httpError(400, "No institution affiliation is configured for this account");
-    const consents = await service.findActiveForGrantee(granteeType, granteeId);
+    const [direct, delegated] = await Promise.all([service.findActiveForGrantee("doctor", req.user.uid), hospitalRecordGrants(req)]);
+    const consents = [...direct, ...delegated];
     res.json({
       consents: consents.map((consent) => ({
         id: consent.id,

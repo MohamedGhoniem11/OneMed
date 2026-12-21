@@ -1,0 +1,13 @@
+# Recovering an unconfirmed password change
+
+`POST /api/auth/change-password` is available to every active, signed-in role. It accepts only `currentPassword` and `newPassword`. It verifies the current password against the exact active identity; an IP limit and a per-account limit apply. New passwords use the password replacement length and encoding limits (12–100 characters and at most 256 UTF-8 bytes). Internal spaces are allowed; leading or trailing whitespace is rejected so the new password can be used with the existing sign-in form.
+
+A successful response is `{ "signInAgain": true }`. It expires the browser refresh cookie and makes prior access, refresh, and pending sign-in challenges unusable. It does not remove a PIN, passkey, or authenticator. A previously issued administrator password-reset link is no longer valid once an authorized change is claimed.
+
+## If OneMed cannot confirm the change
+
+A `503` is not a confirmation that the password changed or that it stayed the same. A verification outage before the change is claimed does not alter the account. After a claim, if the provider write is not acknowledged and the provider will not confirm the new credential for the same identity, OneMed retains the `password_change_recovery_required` marker in the private pending-credential field. Prior sessions remain invalid and new sign-in is blocked. Neither the submitted passwords nor the provider error is put in the audit log.
+
+- For a non-admin account with that marker, an authorized platform administrator should verify the account owner through the normal account-recovery process and issue a **fresh** one-time reset from account management. A failed reset while recovering leaves sign-in blocked; confirm recovery through a successful reset and sign-in. Do not reuse earlier links or send credentials over chat.
+- System administrator accounts are not eligible for the ordinary reset route, including in this state. Use the deployment’s independently authorized privileged recovery process. After verifying the IdP credential has been changed, the exact account, and that no provider write is still in flight, the authorized operator can reconcile the private pending marker on that same account. Keep credential-epoch rotation and the completion timestamp intact (or rotate again); do not restore old sessions or clear other authentication factors.
+- A generic in-progress marker left by a process or storage failure also needs authorized reconciliation. Do not manually clear it merely to let a session work. First determine whether the provider operation finished; if uncertain, use the deployment’s approved account recovery procedure.

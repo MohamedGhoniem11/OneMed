@@ -34,20 +34,24 @@ function label(key) {
 }
 
 function withRange(name, value, raw = {}) {
-  const numeric = typeof value === "number" ? value : Number(value);
-  const ref = REFERENCE_RANGES[name] || {};
+  const numeric = typeof value === "number" ? value
+    : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  // Never apply a fallback range to measurements in a different unit.
+  const catalog = REFERENCE_RANGES[name];
+  const suppliedRange = [raw.referenceLow, raw.low, raw.referenceHigh, raw.high].some(Number.isFinite);
+  const ref = !suppliedRange && catalog && (!raw.unit || raw.unit === catalog.unit) ? catalog : {};
   const low = raw.referenceLow ?? raw.low ?? ref.low;
   const high = raw.referenceHigh ?? raw.high ?? ref.high;
   let flag = raw.flag;
   if (!flag && Number.isFinite(numeric)) {
     if (typeof low === "number" && numeric < low) flag = "low";
     else if (typeof high === "number" && numeric > high) flag = "high";
-    else flag = "normal";
+    else if (typeof low === "number" && typeof high === "number") flag = "normal";
   }
   return {
     name,
     value: Number.isFinite(numeric) ? numeric : value,
-    unit: raw.unit ?? ref.unit ?? "",
+    unit: raw.unit ?? catalog?.unit ?? "",
     flag,
     referenceLow: low,
     referenceHigh: high,
@@ -72,4 +76,10 @@ export function valuesOf(record) {
 
 export function dateOf(record) {
   return record?.observedAt || record?.date || record?.collectedAt || record?.createdAt || null;
+}
+
+
+export function isPublishedRecord(record) {
+  return record.reviewed !== false && record.status !== "needs_review"
+    && !["manual_review", "archived", "deleted"].includes(record.lifecycle);
 }

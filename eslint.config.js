@@ -7,6 +7,8 @@ export default [
       "node_modules/**",
       "frontend/node_modules/**",
       "frontend/dist/**",
+      "frontend/playwright-report/**",
+      "frontend/test-results/**",
       "data/**",
       "tests/.tmp-data/**",
       "coverage/**",

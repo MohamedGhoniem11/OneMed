@@ -1,0 +1,48 @@
+.care-bp { display: grid; gap: .7rem; min-inline-size: 0; }
+.care-bp p { margin: 0; }
+.care-bp-tools, .care-bp-lens { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-inline-size: 0; }
+.care-bp-lens .input { inline-size: auto; }
+.care-bp-legend { display: flex; flex-wrap: wrap; gap: .35rem .75rem; padding: 0; margin: 0; list-style: none; }
+.care-bp-legend li { display: flex; align-items: center; gap: .25rem; font-size: .86rem; }
+.care-bp-swatch { inline-size: .75rem; block-size: .75rem; border: 1px solid #727c8b; border-radius: 2px; }
+.care-bp-normal { background: #d8f0e3; } .care-bp-elevated { background: #ffefb8; } .care-bp-stage1 { background: #ffdbb4; }
+.care-bp-stage2 { background: #f7cfce; } .care-bp-veryHigh { background: #edbada; }
+.care-bp-warning { border-inline-start: 4px solid #9a3039; background: #fff2f2; padding: .55rem .7rem; color: #76252c; }
+.care-bp-source { font-size: .86rem; color: var(--muted); }
+.care-bp-table { min-inline-size: 0; }
+.care-bp-table table { inline-size: 100%; table-layout: fixed; text-align: start; border-collapse: collapse; }
+.care-bp-table th, .care-bp-table td { padding: .52rem .4rem; border-block-end: 1px solid var(--line); text-align: start; overflow-wrap: anywhere; }
+.care-bp-table thead th { background: var(--soft); }
+@media(max-width: 560px) {
+  .care-bp-table table, .care-bp-table tbody, .care-bp-table tr { display: block; }
+  .care-bp-table thead { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: hidden; }
+  .care-bp-table tr { border: 1px solid var(--line); border-radius: .55rem; margin-block-end: .4rem; }
+  .care-bp-table th[scope="row"] { display: block; background: var(--soft); }
+  .care-bp-table td { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+  .care-bp-table td::before { content: attr(data-label); color: var(--muted); }
+}
+.care-bp-plot {
+  inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; overflow-x: auto;
+  scrollbar-width: thin; overscroll-behavior-inline: contain; padding-block: 4px;
+}
+.care-bp-svg { display: block; max-inline-size: none; font-size: .75rem; fill: var(--ink); cursor: crosshair; }
+.care-bp-grid { stroke: var(--line); }
+.care-bp-crosshair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.care-bp-unit { font-size: .65rem; }
+.care-bp-systolic { color: var(--teal); }
+.care-bp-diastolic { color: var(--status-info); }
+.care-bp-svg path { fill: none; stroke: currentColor; stroke-width: 2.5; }
+.care-bp-svg circle { fill: currentColor; stroke: var(--card); stroke-width: 1; }
+.care-bp-diastolic path { stroke-dasharray: 5 3; }
+.care-bp-series { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); list-style: none; padding: 0; margin: 0; }
+.care-bp-series li { display: flex; align-items: center; gap: var(--space-2); }
+.care-bp-series span { inline-size: 20px; border-block-start: 3px solid var(--teal); }
+.care-bp-series .care-bp-dia-key { border-block-start: 3px dashed var(--status-info); }
+.care-bp-reading { display: grid; gap: var(--space-2); max-inline-size: 34rem; }
+.care-bp-read-select { display: grid; gap: var(--space-1); font-weight: var(--weight-medium); }
+.care-bp-reading dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-2); margin: 0; }
+.care-bp-reading dl > div { border-radius: var(--radius-sm); background: var(--surface-muted); padding: var(--space-2); }
+.care-bp-reading dd { margin: 0; font-variant-numeric: tabular-nums; }
+.care-bp-reading > .btn { justify-self: start; }
+.care-bp-chart-hint { font-size: var(--text-sm); }
+.care-bp-tools .btn, .care-bp-lens .input, .care-bp-table .btn { min-block-size: var(--control-size); }

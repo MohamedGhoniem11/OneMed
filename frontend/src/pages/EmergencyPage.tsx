@@ -1,0 +1,292 @@
+import { AlertTriangle, Bot, ClipboardList, Languages, MessageCircle, Phone, Send } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useParams } from 'react-router-dom';
+import * as api from '../api/client';
+import { AssistantFailure, AssistantMetadata } from '../components/AssistantFeedback';
+import { EmergencyAssistantLaunch, EmergencyDetails, emergencyCallNumber } from '../components/EmergencyDetails';
+import { EmergencySpeechButton, generalEmergencySpeech, useEmergencySpeech, type EmergencySpeech } from '../components/EmergencySpeech';
+import { medicalIdCopy, responderLanguage } from '../components/medical-id-copy';
+import { OneMedLogo } from '../components/OneMedLogo';
+import { Modal, Skeleton, useToast } from '../components/ui';
+import { useAssistantThread } from '../hooks/useAssistantThread';
+import type { AssistantReply } from '../types';
+
+const EMERGENCY_READ_DEADLINE = 10_000;
+
+type Profile = NonNullable<Awaited<ReturnType<typeof api.emergencyProfile>>>;
+type View =
+  | { kind: 'loading' | 'unavailable' | 'temporary' }
+  | { kind: 'ready'; profile: Profile };
+
+function statusOf(error: unknown) {
+  return error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
+    ? error.status : undefined;
+}
+
+export function EmergencyPage() {
+  const { token = '' } = useParams();
+  return <EmergencyByToken key={token} token={token}/>;
+}
+
+function EmergencyByToken({ token }: { token: string }) {
+  const {t, i18n} = useTranslation();
+  const language = responderLanguage(i18n.language);
+  const copy = medicalIdCopy[language];
+  const [attempt,setAttempt] = useState(0);
+  const [view,setView] = useState<View>({kind:'loading'});
+
+  const refresh = useCallback(() => {
+    setView({kind:'loading'});
+    setAttempt(n => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const request = new AbortController();
+    const timeout = window.setTimeout(() => {
+      request.abort();
+      setView({kind:'temporary'});
+    }, EMERGENCY_READ_DEADLINE);
+    void api.emergencyProfile(token, request.signal).then(profile => {
+      if (request.signal.aborted) return;
+      const visible = profile?.visible;
+      setView(profile && visible && typeof visible === 'object' && !Array.isArray(visible)
+        ? {kind:'ready', profile} : {kind:'unavailable'});
+    }).catch((error: unknown) => {
+      const status = statusOf(error);
+      const unavailable = status !== undefined && [400,401,403,404,410].includes(status);
+      if (!request.signal.aborted) setView({kind:unavailable ? 'unavailable' : 'temporary'});
+    }).finally(() => window.clearTimeout(timeout));
+    return () => { window.clearTimeout(timeout); request.abort(); };
+  }, [token, attempt]);
+
+  useEffect(() => {
+    const revalidate = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
+    window.addEventListener('pageshow', revalidate);
+    return () => window.removeEventListener('pageshow', revalidate);
+  }, [refresh]);
+
+  const nextLanguage = language === 'en' ? 'ar' : 'en';
+  const flipLanguage = () => {
+    void i18n.changeLanguage(nextLanguage);
+    document.documentElement.dir = nextLanguage === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = nextLanguage;
+  };
+
+  return <div className="public-shell medical-id-page" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
+    <a className="skip-link" href="#emergency-content">{t('skipToContent')}</a>
+    <header className="medical-id-page__masthead">
+      <div className="medical-id-page__context">
+        <span className="medical-id-page__brand" translate="no"><OneMedLogo/></span>
+        <span className="medical-id-page__note">{t('noLogin')}</span>
+      </div>
+      <button type="button" className="btn outline medical-id-page__language" lang={nextLanguage} onClick={flipLanguage}>
+        <Languages size={16} aria-hidden="true"/>{nextLanguage === 'ar' ? 'العربية' : 'English'}
+      </button>
+    </header>
+    <main className="medical-id-page__main" id="emergency-content" tabIndex={-1}>
+      {view.kind === 'loading' && <section className="emergency-state">
+        <p className="medical-id-page__local-call">{copy.callLocal}</p>
+        <p role="status">{copy.loading}</p>
+        <Skeleton lines={3}/>
+      </section>}
+      {(view.kind === 'unavailable' || view.kind === 'temporary') &&
+        <section className="emergency-state" role="alert">
+          <AlertTriangle size={28} aria-hidden="true"/>
+          <h1>{view.kind === 'unavailable' ? copy.unavailable : copy.connection}</h1>
+          <p>{view.kind === 'unavailable' ? copy.unavailableHint : copy.connectionHint}</p>
+          <p className="medical-id-page__local-call">{copy.callLocal}</p>
+          {view.kind === 'temporary' && <button type="button" className="btn primary" onClick={refresh}>{t('retry')}</button>}
+        </section>}
+      {view.kind === 'ready' && view.profile.visible && <>
+        <EmergencyDetails visible={view.profile.visible} emergencyNumber={view.profile.emergencyNumber}/>
+        {view.profile.settings?.aiChatbotEnabled === true &&
+          <EmergencyAssistant token={token} emergencyNumber={view.profile.emergencyNumber} onAccessChange={refresh}/>}
+      </>}
+    </main>
+  </div>;
+}
+
+function EmergencyAssistant({token, emergencyNumber, onAccessChange}: {
+  token: string; emergencyNumber?: string; onAccessChange: () => void;
+}) {
+  const {t, i18n} = useTranslation();
+  const {toast} = useToast();
+  const language = responderLanguage(i18n.language);
+  const copy = medicalIdCopy[language];
+  const inputId = useId();
+  const composer = useRef<HTMLInputElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const latestTurn = useRef<HTMLDivElement>(null);
+  const [message,setMessage] = useState('');
+  const [open,setOpen] = useState(false);
+  const [mode,setMode] = useState<'quick' | 'ask'>('quick');
+  const audio = useEmergencySpeech();
+  const stopAudio = audio.stop;
+  useEffect(() => { stopAudio(); }, [language, stopAudio]);
+  const {turns, busy, send, retryLast, reset} = useAssistantThread(async text => {
+    try {
+      return await api.emergencyChat(token, text, language);
+    } catch (error) {
+      if ([401,403,404,410].includes(statusOf(error) ?? 0)) onAccessChange();
+      throw error;
+    }
+  });
+  useLayoutEffect(() => {
+    if (open && mode === 'ask' && turns.length) revealTurn(viewport.current, latestTurn.current);
+  }, [open, mode, turns, busy]);
+  const number = emergencyCallNumber(emergencyNumber);
+  const ask = (text: string) => {
+    if (!text.trim() || busy) return;
+    stopAudio();
+    setMessage('');
+    composer.current?.focus({preventScroll:true});
+    void send(text);
+  };
+  const report = () => void api.reportIssue({
+    kind:'emergency_chat', message:t('issueReasonFirstAid'), source:'emergency-chat',
+  }).then(() => toast(t('issueLogged'))).catch(() => toast(t('assistantTemporarilyUnavailable'), true));
+
+  return <>
+    <EmergencyAssistantLaunch onClick={() => setOpen(true)}/>
+    {open && <Modal className="first-aid-dialog" headingAs="h2" title={t('askAi')} onClose={() => { stopAudio(); reset(); setMessage(''); setMode('quick'); setOpen(false); }}
+      footer={mode === 'ask' ? <form className="first-aid__composer" onSubmit={event => { event.preventDefault(); ask(message); }}>
+        <label htmlFor={inputId}>{t('emergencyPrompt')}</label>
+        <div className="first-aid__compose-row">
+          <input ref={composer} id={inputId} type="text" className="input" dir="auto" autoComplete="off" enterKeyHint="send"
+            value={message} onChange={event => setMessage(event.target.value)}/>
+          <button type="submit" className="btn primary" aria-label={t('send')} disabled={busy || !message.trim()}>
+            <Send size={17} aria-hidden="true" className="medical-id-page__send-icon"/>{t('send')}
+          </button>
+        </div>
+      </form> : undefined}>
+      <div className="first-aid__modes" role="group" aria-label={t('emergencyAnswerMode')}>
+        <button type="button" className="btn" aria-pressed={mode === 'quick'}
+          onClick={() => { if (mode !== 'quick') { stopAudio(); reset(); setMessage(''); setMode('quick'); } }}>
+          <ClipboardList size={17} aria-hidden="true"/>{t('emergencyQuickAnswers')}
+        </button>
+        <button type="button" className="btn" aria-pressed={mode === 'ask'}
+          onClick={() => { if (mode !== 'ask') { stopAudio(); setMode('ask'); } }}>
+          <MessageCircle size={17} aria-hidden="true"/>{t('emergencyAskInstead')}
+        </button>
+      </div>
+      <div key={mode} className="first-aid__viewport" ref={viewport} role="region" aria-label={t(mode === 'ask' ? 'emergencyAskInstead' : 'emergencyQuickAnswers')} tabIndex={0}>
+        <aside className="first-aid__safety">
+          <p>{t('assistantGeneralFirstAid')}</p>
+          {number && <a className="btn first-aid__call" href={'tel:' + number} title={t('assistantEmergencyCall',{number})}>
+            <Phone size={15} aria-hidden="true"/>{copy.callNumber} <bdi dir="ltr">{number}</bdi>
+          </a>}
+        </aside>
+        {mode === 'quick' ? <EmergencyQuickAnswers key={language} token={token} language={language} onAccessChange={onAccessChange} onReport={report} audio={audio} viewport={viewport}/>
+        : <>
+          {turns.length === 0 && <div className="first-aid__empty">
+            <Bot size={24} aria-hidden="true"/><p>{t('emergencyAssistantScope')}</p>
+          </div>}
+          <div className="chat-log first-aid__log" role="log" aria-label={copy.conversation} aria-relevant="additions text">
+            {turns.map((turn,index) => <div key={index} className="first-aid__turn" ref={index === turns.length - 1 ? latestTurn : undefined}>
+              <div className={`msg ${turn.role === 'user' ? 'me' : ''}`}>
+                <strong className="first-aid__speaker">{turn.role === 'user' ? copy.you : copy.aidAssistant}</strong>
+                {turn.text && <div dir="auto" className="medical-id-page__reply">{turn.text}</div>}
+                {turn.role === 'assistant' && generalEmergencySpeech(turn) && <EmergencySpeechButton
+                  id={'answer-' + index} kind="answer" text={turn.text} language={language} speechLanguage={replyLanguage(turn, language)} audio={audio}/>}
+                {turn.role === 'assistant' && <AssistantMetadata reply={turn}/>}
+                {turn.error && <AssistantFailure message={turn.error} retry={turn.retryable && index === turns.length - 1 ? retryLast : undefined} busy={busy}/>}
+                {turn.role === 'assistant' && turn.text && <button type="button" className="btn sm outline chat-report" onClick={report}>{t('reportIssue')}</button>}
+              </div>
+              {busy && index === turns.length - 1 && <p className="first-aid__waiting">{t('assistantWorking')}</p>}
+            </div>)}
+          </div>
+        </>}
+      </div>
+    </Modal>}
+  </>;
+}
+
+// Only move the dialog's own scroll area; never scroll the responder card or move keyboard focus.
+// Align a long reply to its start so the first instruction isn't skipped.
+function revealTurn(viewport: HTMLElement | null, turn: HTMLElement | null) {
+  if (!viewport || !turn || !viewport.clientHeight) return;
+  const bounds = viewport.getBoundingClientRect();
+  const next = turn.getBoundingClientRect();
+  const gap = 8;
+  if (next.top >= bounds.top + gap && next.bottom <= bounds.bottom - gap) return;
+  const delta = next.height > viewport.clientHeight - 2 * gap || next.top < bounds.top
+    ? next.top - bounds.top - gap : next.bottom - bounds.bottom + gap;
+  const top = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight, viewport.scrollTop + delta));
+  if (typeof viewport.scrollTo === 'function') {
+    const animated = window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches;
+    viewport.scrollTo({top, behavior:animated ? 'smooth' : 'auto'});
+  } else viewport.scrollTop = top;
+}
+
+const quickQuestions = [
+  ['collapse', 'quickCollapse'], ['seizure', 'quickSeizure'], ['allergy', 'quickAllergy'],
+  ['choking', 'quickChoking'], ['bleeding', 'quickBleeding'], ['burn', 'quickBurn'],
+  ['nosebleed', 'quickNosebleed'], ['blood-type', 'quickBloodType'],
+] as const satisfies readonly (readonly [api.EmergencyPreset, string])[];
+
+type QuickState =
+  | { kind: 'idle' }
+  | { kind: 'loading' | 'error'; preset: api.EmergencyPreset }
+  | { kind: 'ready'; preset: api.EmergencyPreset; reply: AssistantReply };
+
+function replyLanguage(reply: AssistantReply & { language?: string }, fallback: 'ar' | 'en') {
+  return reply.language ? responderLanguage(reply.language) : fallback;
+}
+
+function EmergencyQuickAnswers({token, language, onAccessChange, onReport, audio, viewport}: {
+  token: string; language: 'ar' | 'en'; onAccessChange: () => void; onReport: () => void; audio: EmergencySpeech; viewport: RefObject<HTMLDivElement>;
+}) {
+  const {t} = useTranslation();
+  const [state, setState] = useState<QuickState>({kind:'idle'});
+  const result = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (state.kind === 'ready' || state.kind === 'error') revealTurn(viewport.current, result.current);
+  }, [state, viewport]);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const select = (preset: api.EmergencyPreset) => {
+    audio.stop();
+    controller.current?.abort();
+    const request = new AbortController();
+    controller.current = request;
+    setState({kind:'loading', preset});
+    void api.emergencyPreset(token, preset, language, request.signal).then(reply => {
+      if (!request.signal.aborted) setState({kind:'ready', preset, reply});
+    }).catch(error => {
+      if (request.signal.aborted) return;
+      if ([401,403,404,410].includes(statusOf(error) ?? 0)) onAccessChange();
+      else setState({kind:'error', preset});
+    });
+  };
+
+  const number = new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-US');
+  const selected = state.kind !== 'idle' && quickQuestions.find(([id]) => id === state.preset);
+  return <>
+    <div className="first-aid__quick-intro">
+      <p>{t('emergencyChooseQuick')}</p>
+      <EmergencySpeechButton id="menu" kind="menu" language={language} audio={audio}
+        text={quickQuestions.map(([,label], index) => `${number.format(index + 1)}${language === 'ar' ? '،' : ','} ${t(label)}`).join('. ')}/>
+    </div>
+    <ol className="medical-id-page__quick-questions">
+      {quickQuestions.map(([preset,label], index) => <li key={preset}>
+        <button type="button" className="btn outline" aria-label={t(label)}
+          data-question-number={number.format(index + 1)} aria-pressed={state.kind !== 'idle' && state.preset === preset}
+          onClick={() => select(preset)}>{t(label)}</button>
+      </li>)}
+    </ol>
+    <div ref={result} className="medical-id-page__quick-result" aria-live="polite" aria-atomic="false">
+      {state.kind === 'loading' && <p role="status">{t('loading')}</p>}
+      {state.kind === 'error' && <AssistantFailure message={t('assistantTemporarilyUnavailable')} retry={() => select(state.preset)}/>}
+      {state.kind === 'ready' && <div className="msg">
+        {selected && <h3 className="first-aid__speaker">{t(selected[1])}</h3>}
+        <div dir="auto" className="medical-id-page__reply">{state.reply.text}</div>
+        {generalEmergencySpeech(state.reply) && <EmergencySpeechButton
+          id="quick-answer" kind="answer" text={state.reply.text} language={language} speechLanguage={replyLanguage(state.reply, language)} audio={audio}/>}
+        <AssistantMetadata reply={state.reply}/>
+        <button type="button" className="btn sm outline chat-report" onClick={onReport}>{t('reportIssue')}</button>
+      </div>}
+    </div>
+  </>;
+}

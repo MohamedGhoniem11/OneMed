@@ -5,21 +5,22 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && npm run check:budget",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "check:budget": "node scripts/check-bundle-size.mjs"
+    "check:budget": "node scripts/check-bundle-size.mjs",
+    "test:budget": "node --test scripts/check-bundle-size.test.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "14.2.0",
     "i18next": "^26.7.2",
     "lucide-react": "^0.544.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^15.7.4",
-    "react-router-dom": "^7.18.5",
-    "recharts": "^3.2.1"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
@@ -27,6 +28,7 @@
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.3.0",
+    "axe-core": "4.14.0",
     "jsdom": "^31.0.1",
     "typescript": "^5.9.3",
     "vite": "^8.3.8",

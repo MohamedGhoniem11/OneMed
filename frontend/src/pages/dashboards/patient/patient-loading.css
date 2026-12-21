@@ -1,0 +1,4 @@
+/* Keep the initial viewport stable until its shared records and above-fold visuals are ready. */
+.care-analytics-start { min-block-size: 22rem; align-content: start; }
+.care-analytics-content { display: grid; gap: var(--space-3); min-inline-size: 0; }
+.care-analytics-content[hidden] { display: none; }

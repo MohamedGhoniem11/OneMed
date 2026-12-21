@@ -1,0 +1,124 @@
+/* IBM’s unmodified, versioned WOFF2 assets; see /fonts/README.txt and OFL.txt. */
+@font-face {
+  font-family: "IBM Plex Sans"; src: url("/fonts/IBMPlexSans-Regular-Latin1.woff2") format("woff2");
+  font-style: normal; font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans"; src: url("/fonts/IBMPlexSans-SemiBold-Latin1.woff2") format("woff2");
+  font-style: normal; font-weight: 600; font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans"; src: url("/fonts/IBMPlexSans-Bold-Latin1.woff2") format("woff2");
+  font-style: normal; font-weight: 700; font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic"; src: url("/fonts/IBMPlexSansArabic-Regular.woff2") format("woff2");
+  font-style: normal; font-weight: 400; font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic"; src: url("/fonts/IBMPlexSansArabic-SemiBold.woff2") format("woff2");
+  font-style: normal; font-weight: 600; font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+:root {
+  color-scheme: light;
+  --font-sans: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-arabic: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
+  --text-xs: .75rem;
+  --text-sm: .8125rem;
+  --text-body: .9375rem;
+  --text-label: .875rem;
+  --text-h3: 1rem;
+  --text-h2: 1.25rem;
+  --text-h1: 1.6875rem;
+  --text-stat: 1.75rem;
+  --weight-regular: 400;
+  --weight-medium: 600;
+  --weight-strong: 700;
+  --line-body: 1.5;
+  --line-heading: 1.22;
+
+  --navy: #002657;
+  --navy-900: #001a3d;
+  --navy-800: #00306e;
+  --navy-700: #063f86;
+  --teal: #006a61;
+  --teal-600: #008278;
+  --ink: #10203a;
+  --muted: #4c5b72;
+  --bg: #f5f8fc;
+  --card: #fff;
+  --surface-muted: #f8fafd;
+  --soft: #eef5ff;
+  --soft-teal: #e7f6f3;
+  --line: #e2e9f2; /* Decorative boundaries only. */
+  --control-line: #76899f;
+  --focus: #18599b;
+  --focus-halo: rgb(24 89 155 / .13);
+  --on-dark: #fff;
+  --switch-off: #54657a;
+
+  --status-ok: #0a6b47;
+  --status-ok-soft: #e7f7ef;
+  --status-ok-line: #b7dcca;
+  --status-caution: #805300;
+  --status-caution-soft: #fff4de;
+  --status-caution-line: #e6ce9b;
+  --status-danger: #ad2d32;
+  --status-danger-soft: #fdecec;
+  --status-danger-line: #e5b6b7;
+  --status-info: #1c518b;
+  --status-info-soft: #e8f1ff;
+  --status-info-line: #bad4ef;
+  --status-neutral: #54637a;
+  --status-neutral-soft: #eef1f5;
+
+  /* Compatibility aliases keep established clinical colors and callers coherent. */
+  --green: #0f9d6e;
+  --red: var(--status-danger);
+  --amber: var(--status-caution);
+  --chart-in-range: #0a6b47;
+  --chart-out-of-range: #ad2d32;
+  --chart-unavailable: #54637a;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 40px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --control-size: 44px;
+  --control-compact: 32px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-overlay: 16px;
+  --radius-pill: 999px;
+  --shadow: 0 2px 12px rgb(12 42 90 / .08);
+  --shadow-overlay: 0 16px 44px rgb(10 32 62 / .24);
+  --scrim: rgb(12 29 49 / .54);
+  --motion-quick: 160ms;
+  --motion-ease: cubic-bezier(.24,.72,.36,1);
+  --rail-size: 64px;
+  --topbar-h: 56px;
+  --mobile-dock-height: 64px;
+  --mobile-dock-clearance: calc(var(--mobile-dock-height) + 12px);
+  --safe-inline-start: env(safe-area-inset-left, 0px);
+  --safe-inline-end: env(safe-area-inset-right, 0px);
+  --layer-nav: 20;
+  --layer-dialog: 60;
+  --layer-toast: 70;
+
+  font-family: var(--font-sans);
+  color: var(--ink);
+  background: var(--bg);
+  font-synthesis: none;
+}
+:root[dir="rtl"] {
+  font-family: var(--font-arabic);
+  --safe-inline-start: env(safe-area-inset-right, 0px);
+  --safe-inline-end: env(safe-area-inset-left, 0px);
+}

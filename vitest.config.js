@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // The isolated synthetic suites must not load the configured app's private .env.
+  envDir: false,
   test: {
     environment: "node",
     include: ["tests/**/*.test.js"],

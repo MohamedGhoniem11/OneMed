@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard, Users, FileText, FlaskConical, Pill, MessageSquare, Bell, Settings,
-  BarChart3, ShieldCheck, Building2, Store, ClipboardList, Plug, Activity, QrCode,
+  BarChart3, ShieldCheck, Building2, Store, ClipboardList, Plug, QrCode, Stethoscope, ContactRound,
 } from 'lucide-react';
 import type { Role } from '../types';
 
@@ -9,11 +9,11 @@ export type NavItem = {
   to: string;
   label: string;
   icon: React.ReactNode;
-  /** Optional i18n key used to group items in the icon rail. */
+  /** Optional i18n key used to group items in the sidebar. */
   group?: string;
 };
 
-/** One source of truth for role navigation, used by the rail and the quick switcher. */
+/** One source of truth for role navigation, used by the sidebar and the quick switcher. */
 export const navByRole: Record<Role, NavItem[]> = {
   patient: [
     {to:'/app/patient',label:'dashboard',group:'navGroupCare',icon:<LayoutDashboard className="ico"/>},
@@ -42,22 +42,24 @@ export const navByRole: Record<Role, NavItem[]> = {
   ],
   pharmacy: [
     {to:'/app/pharmacy',label:'inbox',group:'navGroupCare',icon:<ClipboardList className="ico"/>},
+    {to:'/app/pharmacy/messages',label:'messages',group:'navGroupCommunication',icon:<MessageSquare className="ico"/>},
     {to:'/app/pharmacy/profile',label:'settings',group:'navGroupSystem',icon:<Store className="ico"/>},
   ],
   hospital_admin: [
-    {to:'/app/hospital',label:'overview',group:'navGroupSystem',icon:<Building2 className="ico"/>},
-    {to:'/app/hospital/staff',label:'staff',group:'navGroupSystem',icon:<Users className="ico"/>},
-    {to:'/app/hospital/connections',label:'connections',group:'navGroupInsights',icon:<Plug className="ico"/>},
-    {to:'/app/hospital/analytics',label:'population',group:'navGroupInsights',icon:<BarChart3 className="ico"/>},
+    {to:'/app/hospital',label:'overview',group:'navGroupCare',icon:<LayoutDashboard className="ico"/>},
+    {to:'/app/hospital/doctors',label:'adminDoctors',group:'navGroupCare',icon:<Stethoscope className="ico"/>},
+    {to:'/app/hospital/patients',label:'patients',group:'navGroupCare',icon:<Users className="ico"/>},
+    {to:'/app/hospital/departments',label:'adminDepartments',group:'navGroupSystem',icon:<Building2 className="ico"/>},
+    {to:'/app/hospital/staff',label:'staff',group:'navGroupSystem',icon:<ContactRound className="ico"/>},
+    {to:'/app/hospital/audit',label:'audit',group:'navGroupSystem',icon:<ShieldCheck className="ico"/>},
+    {to:'/app/hospital/settings',label:'settings',group:'navGroupSystem',icon:<Settings className="ico"/>},
   ],
   admin: [
     {to:'/app/admin',label:'overview',group:'navGroupSystem',icon:<LayoutDashboard className="ico"/>},
-    {to:'/app/admin/users',label:'staff',group:'navGroupSystem',icon:<Users className="ico"/>},
-    {to:'/app/admin/institutions',label:'institutions',group:'navGroupSystem',icon:<Building2 className="ico"/>},
-    {to:'/app/admin/pharmacies',label:'pharmacies',group:'navGroupSystem',icon:<Store className="ico"/>},
+    {to:'/app/admin/organizations',label:'adminOrganizations',group:'navGroupSystem',icon:<Building2 className="ico"/>},
+    {to:'/app/admin/users',label:'adminUsers',group:'navGroupSystem',icon:<Users className="ico"/>},
     {to:'/app/admin/audit',label:'audit',group:'navGroupInsights',icon:<ShieldCheck className="ico"/>},
-    {to:'/app/admin/reports',label:'reports',group:'navGroupInsights',icon:<ClipboardList className="ico"/>},
-    {to:'/app/admin/population',label:'population',group:'navGroupInsights',icon:<Activity className="ico"/>},
+    {to:'/app/admin/integrations',label:'adminIntegrations',group:'navGroupInsights',icon:<Plug className="ico"/>},
   ],
 };
 
@@ -68,7 +70,7 @@ export const roleHome: Record<Role,string> = {
 
 export const searchTarget: Record<Role,string> = {
   patient:'/app/patient/records', doctor:'/app/doctor/patients', lab_staff:'/app/lab/history',
-  pharmacy:'/app/pharmacy', hospital_admin:'/app/hospital/staff', admin:'/app/admin/users',
+  pharmacy:'/app/pharmacy', hospital_admin:'/app/hospital/patients', admin:'/app/admin/users',
 };
 
 export function roleLabelKey(role: Role) {
@@ -76,13 +78,28 @@ export function roleLabelKey(role: Role) {
 }
 
 export function navItemsFor(role: Role) {
-  return [...(navByRole[role] || []),
-    {to:'/app/notifications',label:'notifications',icon:<Bell className="ico"/>} as NavItem];
+  const items = [...(navByRole[role] || [])];
+  if (!items.some(item => item.label === 'settings')) {
+    items.push({to:'/app/settings',label:'settings',group:'navGroupSystem',icon:<Settings className="ico"/>});
+  }
+  if (!items.some(item => item.label === 'notifications')) {
+    items.push({to:'/app/notifications',label:'notifications',icon:<Bell className="ico"/>});
+  }
+  return items;
 }
 
 /** Destinations shown in the compact bottom tab bar (the rest live in "More"). */
 export function primaryNavItems(role: Role, count = 4) {
   return (navByRole[role] || []).slice(0, count);
+}
+
+export function compactLabelFor(key: string) {
+  const labels: Record<string,string> = {
+    records: 'navRecordsShort',
+    prescriptions: 'navRxShort', scannerTools: 'navScanShort', labResults: 'navLabsShort', inbox: 'navInboxShort',
+    adminDepartments: 'navDepartmentsShort', adminOrganizations: 'navOrganizationsShort', audit: 'navAuditShort',
+  };
+  return labels[key] ?? key;
 }
 
 export function notificationsPath(role: Role) {
@@ -92,7 +109,7 @@ export function notificationsPath(role: Role) {
 
 export function settingsPath(role: Role) {
   const item = (navByRole[role] || []).find(i => i.label === 'settings');
-  return item?.to || roleHome[role];
+  return item?.to || '/app/settings';
 }
 
 /**
@@ -101,6 +118,8 @@ export function settingsPath(role: Role) {
  * configured destination, so the shell never performs a blind `navigate(-1)`.
  */
 export function sectionForPath(role: Role, pathname: string): { titleKey: string; backTo: string | null } {
+  if (pathname === '/app/notifications') return { titleKey:'notifications', backTo:null };
+  if (pathname === '/app/settings') return { titleKey:'settings', backTo:null };
   let match: NavItem | undefined;
   for (const item of navItemsFor(role)) {
     if (pathname === item.to || pathname.startsWith(`${item.to}/`)) {

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { getIdp } from "../auth/index.js";
 import { requiresMfa } from "../constants/auth.js";
+import { env } from "../config/env.js";
 import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
 import { appendAudit } from "./audit.service.js";
@@ -9,7 +10,7 @@ import * as otp from "./otp.service.js";
 /**
  * Admin provisioning of staff accounts (lab staff, pharmacy, hospital admin).
  * They cannot self-register. The admin chooses a temporary password, the new
- * user must complete OTP verification and TOTP MFA before receiving a session.
+ * user must complete OTP verification and TOTP MFA when enabled.
  */
 
 const USERS = "users";
@@ -64,13 +65,14 @@ export async function createStaffAccount({ name, email, password, role, phone, e
 
   try {
     const now = new Date();
+    const status = env.mfaEnabled ? "pending_verification" : "active";
     await idp.setCustomUserClaims(uid, { role });
     await store.set(USERS, uid, {
       name,
       email: normalizedEmail,
       phone,
       role,
-      status: "pending_verification",
+      status,
       emailVerified: false,
       mfaEnabled: false,
       emergencyContact,
@@ -79,13 +81,13 @@ export async function createStaffAccount({ name, email, password, role, phone, e
       updatedAt: now,
     });
 
-    const challenge = await otp.createOtpChallenge({
+    const challenge = env.mfaEnabled ? await otp.createOtpChallenge({
       userId: uid,
       email: normalizedEmail,
       phone,
       purpose: "staff_activation",
       name,
-    });
+    }) : null;
 
     await appendAudit({
       actorId: actor.uid,
@@ -93,12 +95,12 @@ export async function createStaffAccount({ name, email, password, role, phone, e
       action: "staff_account_created",
       resourceType: "user",
       resourceId: uid,
-      metadata: { role },
-    }).catch((error) => console.error("[audit] append failed", error));
+      metadata: { role, status },
+    }).catch(() => console.error("[audit] append failed"));
 
     return {
-      user: { id: uid, name, email: normalizedEmail, phone, role, status: "pending_verification" },
-      requiresOtp: true,
+      user: { id: uid, name, email: normalizedEmail, phone, role, status },
+      requiresOtp: env.mfaEnabled,
       ...(password ? {} : { note: "A temporary password was generated. Share it through a secure channel." }),
       ...challenge,
     };
@@ -129,7 +131,7 @@ export async function verifyStaffOtp({ challengeId, code }, actor, _meta = {}) {
     resourceType: "user",
     resourceId: user.id,
     metadata: { verifiedBy: actor.uid },
-  }).catch((error) => console.error("[audit] append failed", error));
+  }).catch(() => console.error("[audit] append failed"));
 
   return {
     verified: true,

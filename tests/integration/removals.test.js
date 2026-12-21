@@ -28,6 +28,7 @@ beforeAll(async () => {
   ]) {
     await store.set("users", user.id, { ...user, status: "active", createdAt: new Date() });
   }
+  await store.set("doctors", DOCTOR, { verified: true });
   await store.set("institutions", "inst_lab", {
     id: "inst_lab", name: "Life Lab", type: "laboratory", active: true, verified: true,
     licenseNumber: "LIFE-1", city: "Alexandria",
@@ -60,7 +61,7 @@ describe("lifecycle and removal safety", () => {
   it("archives for authorized staff only; clinicians retain and can restore archived records", async () => {
     const store = getStore();
     await store.set("records", "life_record", {
-      id: "life_record", patientId: PATIENT, type: "lab", title: "Panel", status: "normal",
+      id: "life_record", patientId: PATIENT, institutionId: "inst_lab", type: "lab", title: "Panel", status: "normal",
       lifecycle: "accessible", observedAt: new Date(), createdAt: new Date(),
     });
     await api.post("/api/records/life_record/archive").set(bearer(patientToken)).expect(403);

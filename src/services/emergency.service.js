@@ -1,224 +1,182 @@
+import { FIRST_AID_GUIDELINES } from "../data/first-aid-guidelines.js";
 import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
 import { auditRequest } from "./audit.service.js";
 import { resolveEmergency } from "./token.service.js";
-import { embed, generate, llmMode, offlineRank } from "./llm.service.js";
-import { classify, safeReply, systemRules } from "./ai-policy.service.js";
+import { EMERGENCY_PRIVACY_KEYS, privacyOf, projectEmergency } from "./emergency-projection.js";
+import { retrieveGuidelines } from "./guideline-retrieval.service.js";
+import { assistantLanguage, classify, emergencyNumber, policyFor, safeReply } from "./ai-policy.service.js";
+
+import { publicFirstAidPreset, publicFirstAidReply } from "./public-first-aid.js";
+import { emergencyProfileField, emergencyProfileReply, refersToAnotherPatient, wrongPageReply } from "./emergency-profile-chat.js";
 
 const PATIENTS = "patients";
-const CHUNKS = "guidelineChunks";
 
-export const DEFAULT_PRIVACY = Object.freeze({
-  showBloodType: true,
-  showAllergies: true,
-  showConditions: true,
-  showMedications: false,
-  showContacts: true,
-  aiChatbotEnabled: true,
-});
+async function resolvePatient(token, options) {
+  let result;
+  try { result = await resolveEmergency(token, options); }
+  catch (error) {
+    if ([400, 403, 404, 410].includes(error?.status)) throw httpError(error.status, "Emergency link unavailable");
+    throw error;
+  }
+  if (!result.patient) throw httpError(404, "Emergency link unavailable");
+  return { ...result, source: result.kind === "nfc" ? "nfc_link" : "qr_link" };
+}
 
-function privacyOf(patient) {
-  const p = patient?.privacy || {};
+export async function preview(patient) {
+  // Newly registered profiles keep the person's display name on the private
+  // account record; use it only for opted-in initials, through the same builder.
+  if (privacyOf(patient).showInitials && !patient.name && !patient.fullName) {
+    const user = await getStore().get("users", patient.id);
+    return projectEmergency({ ...patient, name: user?.name });
+  }
+  return projectEmergency(patient);
+}
+
+/** Public view and patient preview share an allowlisted visible DTO. */
+export async function publicProfile(token, req) {
+  const { patient, record, source } = await resolvePatient(token);
+  if (req) {
+    await auditRequest(req, {
+      action: "emergency_page_viewed", resourceType: "emergency", resourceId: record.id,
+      patientId: patient.id, actorId: null, actorRole: "public",
+      metadata: { source, scanCount: record.scanCount },
+    });
+  }
+  const { settings, ...visible } = await preview(patient);
+  return { ...visible, settings: { aiChatbotEnabled: settings.aiChatbotEnabled } };
+}
+
+function referenceFor(topic, language) {
+  const candidates = FIRST_AID_GUIDELINES.filter((row) => row.scope === "public-first-aid" && row.topic === topic);
+  return candidates.find((row) => row.language === language) ?? candidates.find((row) => row.language === "en");
+}
+
+function trustedReference(article) {
+  return { title: article.title, source: article.source, section: article.section, url: article.url };
+}
+
+function matchesReviewedCopy(article, result, language) {
+  // A mutable retrieval row cannot approve or replace the audited bundled copy.
+  return article.language === language && article.reviewStatus === "physician_reviewed"
+    && result.hits?.some((hit) => hit.id === article.id && hit.text === article.text);
+}
+
+function policyResponse(decision, language) {
+  const kind = decision.scope === "emergency" ? (decision.reason === "self_harm" ? "selfHarm" : "emergency")
+    : decision.scope === "out_of_scope" ? "firstAidOutOfScope" : "unclear";
+  return { text: safeReply(kind, language), mode: "policy", scope: decision.scope, followUp: decision.followUp };
+}
+
+async function firstAidResponse(message, language, scope) {
+  let result;
+  try {
+    // Local topic matching only. Neither the raw message nor patient data may
+    // go to any external embedding or generation provider on this route.
+    result = await retrieveGuidelines(message, { language, scope, limit: 3, allowExternalEmbedding: false });
+  } catch {
+    result = { degraded: true };
+  }
+
+  const article = referenceFor(result.topic, language);
+  if (result.degraded) {
+    return {
+      text: safeReply("knowledgeGap", language), mode: "fallback", scope: "first_aid",
+      followUp: true, error: safeReply("unavailable", language), retryable: true,
+    };
+  }
+  if (!article) {
+    return { text: safeReply("knowledgeGap", language), mode: "offline", scope: "first_aid", followUp: true };
+  }
+
+  const reviewed = matchesReviewedCopy(article, result, language);
+  const dispatcher = safeReply("dispatcher", language);
   return {
-    showBloodType: p.showBloodGroup ?? p.showBloodType ?? DEFAULT_PRIVACY.showBloodType,
-    showAllergies: p.showAllergies ?? DEFAULT_PRIVACY.showAllergies,
-    showConditions: p.showChronicConditions ?? p.showConditions ?? DEFAULT_PRIVACY.showConditions,
-    showMedications: p.showMedications ?? DEFAULT_PRIVACY.showMedications,
-    showContacts: p.showEmergencyContacts ?? p.showContacts ?? DEFAULT_PRIVACY.showContacts,
-    aiChatbotEnabled: p.aiChatbotEnabled ?? DEFAULT_PRIVACY.aiChatbotEnabled,
+    text: reviewed ? dispatcher + "\n\n" + article.text : dispatcher,
+    sources: [article.source + " — " + article.section],
+    references: [trustedReference(article)],
+    reviewStatus: reviewed ? "physician_reviewed" : "needs_physician_review",
+    mode: "offline", scope: "first_aid", followUp: false,
   };
 }
 
-async function displayName(patient) {
-  if (patient.name || patient.fullName) return patient.name || patient.fullName;
-  const user = await getStore().get("users", patient.id);
-  return user?.name || "OneMed patient";
-}
-
-async function resolvePatient(token, req) {
-  let resolved;
-  try { resolved = await resolveEmergency(token); }
-  catch (error) { throw httpError(error.status || 400, "Invalid or unknown emergency QR token"); }
-  const patient = await getStore().get(PATIENTS, resolved.patientId);
-  if (!patient) throw httpError(404, "Patient not found");
-  if (req) {
-    await auditRequest(req, {
-      action: "emergency_page_viewed",
-      resourceType: "emergency",
-      resourceId: resolved.record.id,
-      patientId: patient.id,
-      actorId: null,
-      actorRole: "public",
-      metadata: { scanCount: resolved.record.scanCount },
-    });
-  }
-  return { patient, record: resolved.record };
-}
-
-/** Public emergency profile: only fields the patient explicitly approved. */
-export async function publicProfile(token, req) {
-  const { patient } = await resolvePatient(token, req);
-  const privacy = privacyOf(patient);
-  const visible = { patientName: await displayName(patient) };
-  if (privacy.showBloodType) visible.bloodGroup = patient.bloodGroup || null;
-  if (privacy.showAllergies) visible.allergies = patient.allergies || [];
-  if (privacy.showConditions) visible.chronicConditions = patient.chronicDiseases || [];
-  if (privacy.showMedications) visible.medications = patient.activeMedications || [];
-  if (privacy.showContacts) {
-    visible.emergencyContacts = patient.emergencyContacts || (patient.emergencyContact ? [patient.emergencyContact] : []);
-    visible.primaryPhysician = patient.primaryPhysician || null;
-    visible.primaryPhysicianPhone = patient.primaryPhysicianPhone || null;
-  }
-  return { visible, settings: privacy, language: "en" };
-}
-
-function approvedContext(patient) {
-  const privacy = privacyOf(patient);
-  const parts = [`Patient: ${patient.name || " unnamed "}`];
-  if (privacy.showBloodType && patient.bloodGroup) parts.push(`Blood group: ${patient.bloodGroup}`);
-  if (privacy.showAllergies && patient.allergies?.length) parts.push(`Known allergies: ${patient.allergies.join(", ")}`);
-  if (privacy.showConditions && patient.chronicDiseases?.length) parts.push(`Chronic conditions: ${patient.chronicDiseases.join(", ")}`);
-  if (privacy.showMedications && patient.activeMedications?.length) parts.push(`Current medications: ${patient.activeMedications.join(", ")}`);
-  return parts.join(". ") + ".";
-}
-
-function systemPrompt(language) {
-  const lead = language === "ar"
-    ? 'ابدأ دائماً بـ: "اتصل بخدمات الطوارئ (١٢٣) فوراً إن لم تكن قد فعلت ذلك."'
-    : 'ALWAYS begin your answer with: "Call emergency services (123) immediately if you have not already."';
-  const tail = language === "ar"
-    ? 'اختم بـ: "هذه إرشادات مؤقتة حتى وصول المساعدة المتخصصة." واذكر المصدر.'
-    : 'End with: "This guidance is for temporary assistance only until professional help arrives." and cite the source.';
-  return `${systemRules("public-first-aid", language)} ${lead} Use short numbered steps, one sentence per step, based ONLY on the supplied guideline context. If the context does not cover the question, ask one short follow-up; never refuse a possible emergency and always tell the user to call 123. ${tail}`;
-}
-
-function confidenceFor(topScore, mode = llmMode()) {
-  if (mode === "offline") {
-    if (topScore >= 0.3) return "High";
-    if (topScore >= 0.12) return "Moderate";
-    return "Knowledge Gap";
-  }
-  if (topScore >= 0.75) return "High";
-  if (topScore >= 0.45) return "Moderate";
-  return "Knowledge Gap";
-}
-
-function offlineAnswer(chunks, context, language) {
-  if (!chunks.length) return "I cannot provide guidance for this situation. Please wait for emergency services.";
-  const arabic = language === "ar";
-  const lead = arabic ? "اتصل بالإسعاف (١٢٣) فوراً إن لم تكن قد فعلت ذلك." : "Call emergency services (123) immediately if you have not already.";
-  const steps = chunks.slice(0, 3).map((c, i) => `${i + 1}. ${c.text}`).join("\n");
-  const tail = arabic ? "هذه إرشادات مؤقتة حتى وصول المساعدة المتخصصة." : "This guidance is for temporary assistance only until professional help arrives.";
-  return `${lead}\n\nPatient context: ${context}\n\n${steps}\n\n${tail}`;
-}
-
-/** Grounded first-aid response with citations, confidence and a hard knowledge-gap fallback. */
-export async function chat(token, message, { req, language = "en" } = {}) {
-  if (!String(message || "").trim()) throw httpError(400, "A message is required");
-  const { patient, record } = await resolvePatient(token, req);
+/** Public capability-scoped first-aid navigation, not clinical advice. */
+export async function chat(token, message, { req, language: preferred = "en", preset } = {}) {
+  const language = preset ? preferred : assistantLanguage(message, preferred);
+  const { patient, record, source } = await resolvePatient(token, { countScan: false });
   if (privacyOf(patient).aiChatbotEnabled === false) {
-    throw httpError(403, "The patient has disabled the emergency AI chatbot");
+    throw httpError(403, safeReply("chatDisabled", language));
   }
-  const context = approvedContext({ ...patient, name: await displayName(patient) });
-  const mode = llmMode();
-  const disclaimer = language === "ar"
-    ? "إرشادات إسعافات أولية فقط، وليست بديلاً عن الرعاية الطبية. اتصل بالإسعاف (١٢٣)."
-    : "First-aid guidance only, not a substitute for professional medical care. Call emergency services (123).";
-  const decision = classify(message, "public-first-aid");
-  if (decision.scope !== "first_aid") {
-    const text = decision.scope === "emergency"
-      ? safeReply("emergency", language)
-      : decision.scope === "unclear" ? safeReply("unclear", language) : safeReply("firstAidOutOfScope", language);
-    const response = {
-      text, confidence: decision.scope === "emergency" ? "High" : "Knowledge Gap",
-      sources: [], disclaimer, mode: "policy", scope: decision.scope, followUp: decision.followUp,
-    };
+
+  let reply;
+  if (preset) {
+    const direct = preset === "blood-type"
+      ? emergencyProfileReply("bloodGroup", projectEmergency(patient).visible, language)
+      : publicFirstAidPreset(preset, language, emergencyNumber);
+    if (!direct) throw httpError(400, "Unsupported first-aid preset");
+    reply = { ...direct, mode: "preset" };
+  } else {
+    reply = await replyToQuestion(patient, message, language, req);
+  }
+  const response = {
+    confidence: "Knowledge Gap",
+    sources: [], references: [], language, emergencyNumber,
+    disclaimer: safeReply("disclaimer", language),
+    ...reply,
+  };
+
+  if (req) {
+    // Only operational flags; do not log a preset, question, answer, or condition.
     await auditRequest(req, {
       action: "emergency_chat", resourceType: "emergency", resourceId: record.id, patientId: patient.id,
       actorId: null, actorRole: "public",
-      metadata: { scope: decision.scope, mode: "policy", language },
+      metadata: { source, mode: response.mode, language, degraded: response.retryable === true,
+        unanswered: response.followUp === true, count: response.sources.length },
     });
-    return response;
   }
-  let hits;
-  if (mode === "offline") {
-    const all = await getStore().query(CHUNKS, { limit: 500 });
-    hits = offlineRank(message, all.items, 5);
-  } else {
-    const embedded = await embed([String(message)]);
-    hits = await getStore().vectorSearch(CHUNKS, embedded[0], { limit: 5 });
-  }
-  const model = mode === "gemini" ? process.env.GEMINI_EMBEDDING_MODEL : "offline-256";
-  const minScore = mode === "offline" ? 0.12 : 0.28;
-  const chunks = hits
-    .filter((h) => (mode === "offline" || (h.embeddingModel || "") === model) && h.score > minScore
-      && (h.language === language || (language === "ar" && h.language === "en")))
-    .sort((a, b) => (a.language === language ? 0 : 1) - (b.language === language ? 0 : 1));
-  const confidence = confidenceFor(chunks[0]?.score || 0, mode);
-
-  let text;
-  let degraded = false;
-  let result;
-  if (confidence === "Knowledge Gap") {
-    text = safeReply("knowledgeGap", language);
-  } else {
-    const sources = chunks.map((c, i) => `[${i + 1}] ${c.source} - ${c.section}\n${c.text}`).join("\n\n");
-    const prompt = `Bystander question: ${message}\n\nApproved patient context: ${context}\n\nGuideline context:\n${sources}\n\nAnswer in ${language === "ar" ? "Arabic (keep medicine names in Latin script)" : "English"}.`;
-    try {
-      result = await generate({ system: systemPrompt(language), prompt, maxOutputTokens: 1600 });
-      if (mode === "gemini" && !result.text) degraded = true;
-    } catch {
-      // Cloud failure must not turn an emergency request into a 500, but the
-      // response must be labelled as a fallback and offer a retry.
-      degraded = true;
-    }
-    text = result?.text || offlineAnswer(chunks, context, language);
-    if (result?.mode === "gemini" && !text.includes("123") && !text.includes("١٢٣")) {
-      text = offlineAnswer(chunks, context, language);
-      degraded = true;
-    }
-  }
-
-  const response = {
-    text,
-    confidence,
-    sources: chunks.map((c) => `${c.source} - ${c.section}`),
-    disclaimer,
-    mode: degraded ? "fallback" : (result?.mode || llmMode()),
-    scope: decision.scope,
-    ...(degraded ? {
-      error: language === "ar" ? "تعذّر الاتصال بخدمة الذكاء الاصطناعي. يمكنك إعادة المحاولة." : "The AI service is temporarily unavailable. Please retry.",
-      retryable: true,
-    } : {}),
-  };
-  await auditRequest(req, {
-    action: "emergency_chat",
-    resourceType: "emergency",
-    resourceId: record.id,
-    patientId: patient.id,
-    actorId: null,
-    actorRole: "public",
-    metadata: { confidence, sources: response.sources, mode: response.mode, scope: decision.scope, degraded, language },
-  });
   return response;
 }
 
+async function replyToQuestion(patient, message, language, req) {
+  const policy = policyFor(req, "public-first-aid");
+  const decision = classify(message, policy.id);
+  // Only an exact, single-field question can read this fresh projection.
+  // A name, client-supplied identifier, or ambiguous/compound prompt never
+  // selects a patient, and neither a record nor a prompt goes to a model.
+  const field = emergencyProfileField(message);
+  let reply;
+  if (decision.reason === "self_harm") {
+    reply = policyResponse(decision, language);
+  } else if (field) {
+    // Initials can require the same account-name resolution as the visible
+    // card; other fields need no extra read of even this patient's account.
+    const { visible } = field === "initials" ? await preview(patient) : projectEmergency(patient);
+    reply = emergencyProfileReply(field, visible, language);
+  } else {
+    const guidance = publicFirstAidReply(message, language, emergencyNumber);
+    if (guidance?.scope === "emergency") reply = guidance;
+    else if (refersToAnotherPatient(message) && (decision.scope !== "emergency" ||
+      // "Emergency contact/ID" can describe a field, not a medical emergency.
+      classify(message.replace(/emergency (?:contacts?|IDs?|profiles?|pages?|cards?)/giu, "profile")
+        .replace(/(?:اتصال|بطاقة|جهات اتصال)\s+الطوارئ/gu, "البطاقة"), policy.id).scope !== "emergency")) {
+      reply = wrongPageReply(language);
+    }
+    else if (decision.scope === "emergency" || decision.scope === "out_of_scope") reply = policyResponse(decision, language);
+    else if (guidance) reply = guidance;
+    else if (decision.scope === "first_aid") reply = await firstAidResponse(message, language, policy.id);
+    else reply = policyResponse(decision, language);
+  }
+  return reply;
+}
+
 export async function updatePrivacy(patientId, settings) {
-  const patient = await getStore().get(PATIENTS, patientId);
-  if (!patient) throw httpError(404, "Patient not found");
-  const current = privacyOf(patient);
-  const merged = { ...current };
-  for (const key of Object.keys(DEFAULT_PRIVACY)) if (settings[key] !== undefined) merged[key] = Boolean(settings[key]);
-  return getStore().update(PATIENTS, patientId, {
-    privacy: {
-      ...(patient.privacy || {}),
-      showBloodGroup: merged.showBloodType,
-      showAllergies: merged.showAllergies,
-      showChronicConditions: merged.showConditions,
-      showMedications: merged.showMedications,
-      showEmergencyContacts: merged.showContacts,
-      aiChatbotEnabled: merged.aiChatbotEnabled,
-    },
-    updatedAt: new Date(),
+  const [patient] = await getStore().patchTogether([[PATIENTS, patientId]], (current) => {
+    if (!current) throw httpError(404, "Patient not found");
+    const next = privacyOf(current);
+    for (const key of EMERGENCY_PRIVACY_KEYS) {
+      if (typeof settings[key] === "boolean") next[key] = settings[key];
+    }
+    return [{ emergencyPrivacy: next, updatedAt: new Date() }];
   });
+  return patient;
 }

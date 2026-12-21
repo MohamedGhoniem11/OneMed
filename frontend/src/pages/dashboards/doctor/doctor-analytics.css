@@ -1,0 +1,37 @@
+.doctor-analytics {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); min-inline-size:0; max-inline-size:100%;
+}
+.doctor-analytics > * {min-inline-size:0; max-inline-size:100%;}
+.doctor-analytics .page-head {margin-block-end:0}
+.doctor-analytics-filters {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr)); gap:.75rem; align-items:end}
+.doctor-analytics-filters .field {margin:0}
+.doctor-analytics-statistics {margin-block:.75rem; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(7.5rem,100%),1fr)); gap:.6rem}
+.doctor-analytics-statistics div {background:var(--soft); min-inline-size:0; padding:.7rem; border-radius:.5rem}
+.doctor-analytics-statistics dt {font-weight:600; color:var(--muted)}
+.doctor-analytics-statistics dd {margin:.2rem 0 0; font-size:1.02rem; font-weight:700; overflow-wrap:anywhere}
+.doctor-analytics-table th {white-space:normal}
+.doctor-analytics-table td {overflow-wrap:anywhere}
+.doctor-analytics-outside {color:var(--chart-out-of-range)}
+.doctor-analytics-plot {margin:1rem 0 0; min-inline-size:0}
+.doctor-analytics-plot figcaption {font-weight:700}
+.doctor-analytics-plot-scroll {
+  inline-size:100%; min-inline-size:0; max-inline-size:100%; overflow-x:auto; direction:ltr; contain:inline-size;
+  overscroll-behavior-inline:contain;
+}
+.doctor-analytics-svg {display:block; max-inline-size:none; font-family:inherit; font-size:11px; fill:#25374d}
+.doctor-analytics-bar {cursor:pointer; outline:none}
+.doctor-analytics-bar:focus-visible rect,.doctor-analytics-bar:hover rect {stroke:var(--focus); stroke-width:3px}
+.doctor-analytics-svg [data-point-selected] rect {outline:2px solid var(--focus); outline-offset:2px}
+.doctor-analytics-point-controls {display:grid; gap:var(--space-2); justify-items:start}
+.doctor-analytics-point-controls .field {inline-size:100%; margin:0}
+.doctor-analytics-legend {display:flex; flex-wrap:wrap; gap:.45rem 1rem; list-style:none; padding:0}
+.doctor-analytics-legend li {display:flex; gap:.45rem; align-items:center; overflow-wrap:anywhere}
+.doctor-analytics-legend svg {flex:none}
+.doctor-analytics-plot-focus {min-block-size:2rem; color:var(--muted); overflow-wrap:anywhere}
+.doctor-analytics-summary {white-space:pre-wrap; overflow-wrap:anywhere}
+.doctor-analytics-actions {display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-block:.65rem}
+@media (max-width:600px) {
+  .doctor-analytics-filters {grid-template-columns:minmax(0,1fr); gap:var(--space-2)}
+  .doctor-analytics-statistics {grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2)}
+  .doctor-analytics-table td:last-child .btn {min-block-size:var(--control-size)}
+}

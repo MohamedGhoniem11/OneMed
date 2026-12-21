@@ -5,8 +5,12 @@ import { getStore } from "../store/index.js";
 import { appendAudit } from "./audit.service.js";
 import * as mfa from "./mfa.service.js";
 import * as otp from "./otp.service.js";
+import { startPinChallenge, consumePinChallenge } from "./login-pin.service.js";
+import { verifyPinChallenge } from "./session.service.js";
+import { beginStaffPasskeyLogin, staffUsesPasskey } from "./staff-passkey.service.js";
 import { createSession, findSessionByRefreshToken, refreshSession, revokeSession, signMfaSetupToken, signMfaToken, verifyMfaSetupToken, verifyMfaToken } from "./session.service.js";
 import { httpError } from "../utils/http-error.js";
+import { effectiveAffiliationFor } from "./organization-policy.service.js";
 
 const USERS = "users";
 const PATIENTS = "patients";
@@ -31,12 +35,14 @@ export function safeUser(user) {
     id: user.id,
     uid: user.id,
     name: user.name,
+    ...(user.nameEn && { nameEn: user.nameEn }),
+    ...(user.nameAr && { nameAr: user.nameAr }),
     email: user.email,
     phone: user.phone ?? "",
     role: user.role,
     status: user.status ?? "active",
-    emailVerified: user.emailVerified === true || user.status === "active",
-    mfaEnabled: user.mfaEnabled === true,
+    emailVerified: user.emailVerified === true,
+    mfaEnabled: env.mfaEnabled && user.mfaEnabled === true,
   };
 }
 
@@ -54,7 +60,7 @@ function sessionPayload(user, session) {
 
 async function audit(entry) {
   return appendAudit(entry).catch((error) => {
-    console.error("[audit] append failed", error);
+    console.error("[audit] append failed");
     throw error;
   });
 }
@@ -102,8 +108,9 @@ async function createRoleProfile(uid, data) {
 }
 
 /**
- * Creates a pending account and issues an OTP challenge. No access token is
- * returned until the OTP is verified and (for staff) MFA is enrolled.
+ * Creates a pending account and issues a challenge when verification is enabled.
+ * In isolated local mode, the account can sign in with its password immediately,
+ * but no contact information or professional profile is considered verified.
  */
 export async function register(data) {
   const idp = getIdp();
@@ -115,7 +122,7 @@ export async function register(data) {
     ({ uid } = await idp.createUser({
       email: normalizedEmail,
       password: data.password,
-      displayName: data.name,
+      displayName: data.nameEn,
     }));
   } catch (error) {
     const status = httpStatusForAuthError(error);
@@ -126,13 +133,17 @@ export async function register(data) {
 
   try {
     const now = new Date();
+    const status = env.mfaEnabled ? "pending_verification" : "active";
     await idp.setCustomUserClaims(uid, { role: data.role });
     await store.set(USERS, uid, {
-      name: data.name,
+      // Keep name for legacy consumers. Both spellings come from the account holder.
+      name: data.nameEn,
+      nameEn: data.nameEn,
+      nameAr: data.nameAr,
       email: normalizedEmail,
       phone: data.phone,
       role: data.role,
-      status: "pending_verification",
+      status,
       emailVerified: false,
       mfaEnabled: false,
       emergencyContact: data.emergencyContact,
@@ -141,13 +152,13 @@ export async function register(data) {
     });
     await createRoleProfile(uid, data);
 
-    const challenge = await otp.createOtpChallenge({
+    const challenge = env.mfaEnabled ? await otp.createOtpChallenge({
       userId: uid,
       email: normalizedEmail,
       phone: data.phone,
       purpose: "registration",
-      name: data.name,
-    });
+      name: data.nameEn,
+    }) : null;
 
     await audit({
       actorId: uid,
@@ -155,12 +166,12 @@ export async function register(data) {
       action: "account_registered",
       resourceType: "user",
       resourceId: uid,
-      metadata: { role: data.role, status: "pending_verification" },
+      metadata: { role: data.role, status },
     });
 
     return {
-      user: safeUser({ id: uid, ...data, status: "pending_verification", mfaEnabled: false }),
-      requiresOtp: true,
+      user: safeUser({ id: uid, ...data, name: data.nameEn, email: normalizedEmail, status, mfaEnabled: false }),
+      requiresOtp: env.mfaEnabled,
       ...challenge,
     };
   } catch (error) {
@@ -245,16 +256,22 @@ export async function resendRegistrationOtp({ challengeId, email }) {
 async function requireActiveUser(uid) {
   const user = await getStore().get(USERS, uid);
   if (!user) throw httpError(403, "No OneMed profile is linked to this account; contact an administrator.");
-  if (user.status === "disabled") throw httpError(403, "Account is disabled");
-  if (user.status === "pending_verification") {
-    throw httpError(403, "Account is not verified. Complete the OTP verification first.");
+  if (user.status === "disabled" || user.status === "inactive" || user.credentialUpdatePending) {
+    throw httpError(403, "Account is disabled");
   }
+  if (user.status === "pending_verification") {
+    throw httpError(403, env.mfaEnabled
+      ? "Account is not verified. Complete the OTP verification first."
+      : "Account activation is pending. Contact an administrator.");
+  }
+  await effectiveAffiliationFor(user, { allowUnaffiliated: true });
   return user;
 }
 
 export async function login({ email, password }, meta = {}) {
   const normalizedEmail = email.trim().toLowerCase();
   let identity;
+  const startedAt = Date.now();
   try {
     identity = await getIdp().signInWithPassword(normalizedEmail, password);
   } catch (error) {
@@ -269,10 +286,27 @@ export async function login({ email, password }, meta = {}) {
   }
 
   const user = await requireActiveUser(identity.uid);
-  const now = new Date();
-  const withLogin = await getStore().update(USERS, user.id, { lastLoginAt: now, updatedAt: now });
+  if (user.credentialUpdatedAt && new Date(user.credentialUpdatedAt).getTime() >= startedAt) {
+    throw httpError(401, "Please sign in again");
+  }
+  if (user.loginPinEnabled === true) return startPinChallenge(user);
+  return continueLogin(user, meta);
+}
 
-  if (requiresMfa(user.role)) {
+export async function verifyLoginPin({ pinToken, pin }, meta = {}) {
+  const challenge = verifyPinChallenge(pinToken);
+  const user = await requireActiveUser(challenge.uid);
+  await consumePinChallenge(user, challenge, pin);
+  return continueLogin(user, meta, true);
+}
+
+// Password and, if enrolled, the optional PIN have been checked. An independent
+// staff factor is still required wherever the deployment policy mandates it.
+async function continueLogin(user, meta, pinVerified = false) {
+  if (staffUsesPasskey(user)) {
+    return { ...(await beginStaffPasskeyLogin(user, pinVerified)), user: safeUser(user) };
+  }
+  if (env.mfaEnabled && requiresMfa(user.role)) {
     const enabled = await mfa.isMfaEnabled(user.id);
     if (enabled) {
       await audit({
@@ -283,9 +317,9 @@ export async function login({ email, password }, meta = {}) {
       });
       return {
         mfaRequired: true,
-        mfaToken: signMfaToken(user),
+        mfaToken: signMfaToken(user, pinVerified),
         expiresIn: env.authMfaTokenTtlSeconds,
-        user: safeUser(withLogin),
+        user: safeUser(user),
       };
     }
     await audit({
@@ -296,13 +330,15 @@ export async function login({ email, password }, meta = {}) {
     });
     return {
       mfaSetupRequired: true,
-      setupToken: signMfaSetupToken(user),
+      setupToken: signMfaSetupToken(user, pinVerified),
       expiresIn: env.authMfaTokenTtlSeconds,
-      user: safeUser(withLogin),
+      user: safeUser(user),
     };
   }
 
-  const session = await createSession(user, meta);
+  const session = await createSession(user, { ...meta, pinVerified, requireCurrentAccount: true });
+  const now = new Date();
+  const withLogin = await getStore().update(USERS, user.id, { lastLoginAt: now, updatedAt: now });
   await audit({
     actorId: user.id,
     actorRole: user.role,
@@ -312,9 +348,28 @@ export async function login({ email, password }, meta = {}) {
   return { ...sessionPayload(withLogin, session), refreshToken: session.refreshToken };
 }
 
+// Called only after successful WebAuthn assertion verification and single-use
+// challenge consumption, never directly from a client-provided proof flag.
+export async function completeStaffPasskeyLogin(user, meta, pinVerified) {
+  const active = await requireActiveUser(user.id);
+  if (!staffUsesPasskey(active) || active.role !== user.role ||
+      (user.credentialEpoch ?? null) !== (active.credentialEpoch ?? null)) {
+    throw httpError(401, "Sign in again.");
+  }
+  const session = await createSession(user, { ...meta, mfa: true, pinVerified, requireCurrentAccount: true });
+  const now = new Date();
+  const updated = await getStore().update(USERS, user.id, { lastLoginAt: now, updatedAt: now });
+  await audit({ actorId: user.id, actorRole: user.role, action: "login_success", resourceType: "auth", metadata: { mfa: true } });
+  return { ...sessionPayload(updated, session), refreshToken: session.refreshToken };
+}
+
 export async function verifyLoginMfa({ mfaToken, code }, meta = {}) {
   const token = verifyMfaToken(mfaToken);
   const user = await requireActiveUser(token.uid);
+  if (staffUsesPasskey(user)) throw httpError(403, "Use your passkey to sign in.");
+  if (user.role !== token.role || (user.credentialEpoch ?? null) !== token.credentialEpoch) {
+    throw httpError(401, "Invalid or expired challenge token");
+  }
   if (!requiresMfa(user.role)) throw httpError(400, "MFA is not required for this account");
   await mfa.verifyLoginMfa(user, code);
 
@@ -324,7 +379,7 @@ export async function verifyLoginMfa({ mfaToken, code }, meta = {}) {
     mfaEnabled: true,
     updatedAt: now,
   });
-  const session = await createSession(updated, { ...meta, mfa: true });
+  const session = await createSession(user, { ...meta, mfa: true, pinVerified: token.pinVerified, requireCurrentAccount: true });
   await audit({
     actorId: user.id,
     actorRole: user.role,
@@ -338,6 +393,10 @@ export async function verifyLoginMfa({ mfaToken, code }, meta = {}) {
 export async function beginMfaSetup({ setupToken }) {
   const token = verifyMfaSetupToken(setupToken);
   const user = await requireActiveUser(token.uid);
+  if (staffUsesPasskey(user)) throw httpError(403, "Use your passkey to sign in.");
+  if (user.role !== token.role || (user.credentialEpoch ?? null) !== token.credentialEpoch) {
+    throw httpError(401, "Invalid or expired challenge token");
+  }
   if (!requiresMfa(user.role)) throw httpError(400, "MFA is not required for this account");
   if (await mfa.isMfaEnabled(user.id)) throw httpError(409, "MFA is already enabled; sign in with your authenticator code");
   const result = await mfa.beginMfaSetup(user);
@@ -354,6 +413,10 @@ export async function beginMfaSetup({ setupToken }) {
 export async function enableMfa({ setupToken, code }) {
   const token = verifyMfaSetupToken(setupToken);
   const user = await requireActiveUser(token.uid);
+  if (staffUsesPasskey(user)) throw httpError(403, "Use your passkey to sign in.");
+  if (user.role !== token.role || (user.credentialEpoch ?? null) !== token.credentialEpoch) {
+    throw httpError(401, "Invalid or expired challenge token");
+  }
   if (!requiresMfa(user.role)) throw httpError(400, "MFA is not required for this account");
   const result = await mfa.enableMfa(user, code);
   await audit({
@@ -369,10 +432,19 @@ export async function enableMfa({ setupToken, code }) {
 export async function refreshSessionForRequest(refreshToken, meta = {}) {
   const { session, ...tokens } = await refreshSession(refreshToken, meta);
   const user = await getStore().get(USERS, session.userId);
-  if (!user) throw httpError(401, "Invalid or expired session");
-  if (user.status === "disabled") {
+  if (!user || user.role !== session.role) {
+    await revokeSession(session.id, "account_or_role_changed");
+    throw httpError(401, "Invalid or expired session");
+  }
+  if (["disabled", "inactive", "pending_verification"].includes(user.status)) {
     await revokeSession(session.id, "account_disabled");
     throw httpError(403, "Account is disabled");
+  }
+  try {
+    await effectiveAffiliationFor(user, { session, allowUnaffiliated: true });
+  } catch (error) {
+    if ([401, 403].includes(error.status)) await revokeSession(session.id, "organization_access_changed");
+    throw error;
   }
   await audit({
     actorId: user.id,

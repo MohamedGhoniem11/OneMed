@@ -1,14 +1,19 @@
 import request from "supertest";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../src/app.js";
 import { createSession } from "../../src/services/session.service.js";
 import { getStore } from "../../src/store/index.js";
+
+vi.hoisted(() => {
+  process.env.MFA_ENABLED = "true";
+  process.env.AUTH_OTP_DEV_DELIVERY = "true";
+});
 
 const PASSWORD = "secret123";
 
 async function registerPatient(email, overrides = {}) {
   const body = {
-    name: "Mona Patient",
+    nameEn: "Mona Patient", nameAr: "مريضة تجريبية",
     email,
     password: PASSWORD,
     role: "patient",
@@ -39,13 +44,16 @@ const bearer = (token) => ({ Authorization: `Bearer ${token}` });
 describe("API foundations (local mode, post-M1)", () => {
   let doctor;
   let admin;
+  let patientId;
 
   beforeAll(async () => {
     const reg = await registerPatient("foundations-patient@example.com");
-    await activate(reg, reg.devCode);
+    const activated = await activate(reg, reg.devCode);
+    expect(activated.status).toBe(200);
+    patientId = activated.body.user.uid;
 
     const doctorReg = await registerPatient("foundations-doctor@example.com", {
-      name: "Dr. Foundations",
+      nameEn: "Dr. Foundations", nameAr: "طبيب تجريبي",
       role: "doctor",
       phone: "+20 111 888 7766",
       patient: undefined,
@@ -76,14 +84,13 @@ describe("API foundations (local mode, post-M1)", () => {
     doctor = { token: verified.body.accessToken, uid: verified.body.user.uid };
     await getStore().set("doctors", doctor.uid, { id: doctor.uid, verified: true, specialty: "Cardiology" });
     await getStore().set("consents", "consent-foundations-doctor", {
-      patientId: "foundations-patient", granteeType: "doctor", granteeId: doctor.uid,
+      patientId, granteeType: "doctor", granteeId: doctor.uid,
       scope: ["records", "prescriptions"], status: "active", grantedAt: new Date(), createdAt: new Date(),
     });
 
-    const adminSession = await createSession(
-      { id: "foundations-admin", role: "admin", email: "foundations-admin@example.com" },
-      { mfa: false },
-    );
+    const adminUser = { id: "foundations-admin", role: "admin", email: "foundations-admin@example.com", status: "active" };
+    await getStore().set("users", adminUser.id, adminUser);
+    const adminSession = await createSession(adminUser, { mfa: true });
     admin = { token: adminSession.accessToken };
   });
 
@@ -104,7 +111,7 @@ describe("API foundations (local mode, post-M1)", () => {
     await request(app)
       .post("/api/auth/register")
       .send({
-        name: "Bad",
+        nameEn: "Bad", nameAr: "حساب تجريبي",
         email: "bad@example.com",
         password: "short",
         role: "admin",
@@ -136,7 +143,7 @@ describe("API foundations (local mode, post-M1)", () => {
       .post("/api/prescriptions")
       .set(bearer(doctor.token))
       .send({
-        patientId: "foundations-patient",
+        patientId,
         diagnosis: "Legacy test",
         items: [{ name: "Amoxicillin", dose: "500mg", frequency: "1x3", duration: "5 days" }],
       })

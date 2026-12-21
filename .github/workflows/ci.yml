@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, final-build, onemed-release-review, onemed-updates]
   pull_request:
 
 permissions:
@@ -84,9 +84,13 @@ jobs:
         run: npm run check:budget
 
   e2e:
-    name: Playwright (desktop, tablet, mobile)
+    name: Playwright (${{ matrix.project }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, tablet, mobile]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -100,7 +104,11 @@ jobs:
       - run: npm --prefix frontend ci
       - run: npx playwright install --with-deps chromium webkit
         working-directory: frontend
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --project=${{ matrix.project }} --workers 1
+        working-directory: frontend
+      - name: Staff passkey enrollment, sign-in and replay checks
+        if: matrix.project == 'desktop'
+        run: npm run test:e2e -- --config playwright.staff-passkey.config.ts
         working-directory: frontend
 
   functions:
@@ -115,9 +123,14 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: functions/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
       - run: npm ci
-      - run: npm run lint
+        working-directory: .
+      - run: npm ci
+      - run: npm exec -- eslint functions
+        working-directory: .
 
   secrets:
     name: Secret scan (history + worktree)

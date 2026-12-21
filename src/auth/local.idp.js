@@ -8,6 +8,8 @@ import { getJwtSecret } from "./jwt-secret.js";
 
 const scrypt = promisify(crypto.scrypt);
 const AUTH_COLLECTION = "authUsers";
+const EMAIL_INDEX = "authUserEmails";
+const emailKey = (email) => crypto.createHash("sha256").update(email).digest("hex");
 const KEY_LENGTH = 64;
 const DUMMY_SALT = "0".repeat(32);
 
@@ -59,15 +61,18 @@ export function createLocalIdp() {
       }
       const { salt, hash } = await hashPassword(password);
       const id = uid || crypto.randomUUID();
-      await getStore().set(AUTH_COLLECTION, id, {
-        email: normalized,
-        displayName: displayName || "",
-        passwordSalt: salt,
-        passwordHash: hash,
-        claims: {},
-        disabled: false,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+      await getStore().patchTogether([[AUTH_COLLECTION, id], [EMAIL_INDEX, emailKey(normalized)]], (old, indexed) => {
+        if (old || indexed?.uid) throw withCode(httpError(409, "Account already exists"), "auth/email-already-exists");
+        return [{
+          email: normalized,
+          displayName: displayName || "",
+          passwordSalt: salt,
+          passwordHash: hash,
+          claims: {},
+          disabled: false,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }, { uid: id }];
       });
       return { uid: id };
     },
@@ -86,12 +91,22 @@ export function createLocalIdp() {
       if (!user) throw withCode(httpError(404, "Auth user not found"), "auth/user-not-found");
       const patch = { updatedAt: new Date() };
       if (typeof data.displayName === "string") patch.displayName = data.displayName;
+      if (typeof data.password === "string") {
+        const { salt, hash } = await hashPassword(data.password);
+        patch.passwordSalt = salt;
+        patch.passwordHash = hash;
+      }
       await getStore().update(AUTH_COLLECTION, uid, patch);
     },
 
     async deleteUser(uid) {
-      const removed = await getStore().delete(AUTH_COLLECTION, uid);
-      if (!removed) throw withCode(httpError(404, "Auth user not found"), "auth/user-not-found");
+      const store = getStore();
+      const user = await store.get(AUTH_COLLECTION, uid);
+      if (!user || !await store.delete(AUTH_COLLECTION, uid)) {
+        throw withCode(httpError(404, "Auth user not found"), "auth/user-not-found");
+      }
+      await store.patchTogether([[EMAIL_INDEX, emailKey(user.email)]], (current) =>
+        [current?.uid === uid ? { uid: null } : null]);
     },
 
     async getUserByEmail(email) {

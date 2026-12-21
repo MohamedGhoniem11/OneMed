@@ -1,0 +1,73 @@
+.rx-medicine-list {
+  padding: 0;
+  margin: .65rem 0;
+  list-style: none;
+  display: grid;
+  gap: .5rem;
+}
+.rx-medicine-row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: .6rem .75rem;
+  background: var(--paper, white);
+  overflow-wrap: anywhere;
+}
+.rx-medicine-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-block-start: .35rem;
+}
+.rx-pill {
+  border-radius: 999px;
+  padding: .2rem .6rem;
+  color: var(--navy);
+  background: color-mix(in srgb, var(--navy) 6%, white);
+  font-size: .78rem;
+  overflow-wrap: anywhere;
+}
+.rx-progress {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: .15rem;
+  padding: 0;
+  margin: .8rem 0;
+}
+.rx-progress li {
+  position: relative;
+  z-index: 0;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: .25rem;
+  color: var(--muted);
+  font-size: clamp(.65rem,.83vw,.78rem);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.rx-progress li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-inline-start: calc(50% + .65rem);
+  inset-inline-end: calc(-50% + .65rem);
+  inset-block-start: .65rem;
+  border-block-start: 2px solid var(--line);
+}
+.rx-progress-dot {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: white;
+  min-width: 1.35rem;
+  min-height: 1.35rem;
+}
+.rx-progress .rx-progress-past .rx-progress-dot,
+.rx-progress .rx-progress-current .rx-progress-dot {
+  color: white;
+  background: var(--teal, #006a61);
+  border-color: var(--teal, #006a61);
+}
+.rx-progress .rx-progress-current { color: var(--navy); font-weight: 700; }

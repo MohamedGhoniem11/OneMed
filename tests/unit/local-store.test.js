@@ -1,7 +1,8 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLocalStore } from "../../src/store/local.store.js";
 
 let dir;
@@ -81,4 +82,37 @@ describe("local persistence store", () => {
   it("throws 404 when updating a missing document", async () => {
     await expect(store.update("users", "nobody", { name: "X" })).rejects.toMatchObject({ status: 404 });
   });
+  it("retries a temporary Windows rename lock and keeps atomic writes", async () => {
+    const rename = fsp.rename.bind(fsp);
+    const spy = vi.spyOn(fsp, "rename").mockRejectedValueOnce(Object.assign(new Error("temporarily busy"), { code: "EBUSY" }))
+      .mockImplementation(rename);
+    await expect(store.set("items", "a", { count: 2 })).resolves.toEqual({ id: "a", count: 2 });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(fs.readdirSync(dir)).toEqual(["local-db.json"]);
+  });
+
+  it("retains committed disk and memory state if a write fails and permits a subsequent write", async () => {
+    await store.set("items", "a", { count: 1 });
+    const before = fs.readFileSync(store.file);
+    const rename = fsp.rename.bind(fsp);
+    const retryable = Object.assign(new Error("temporarily busy"), { code: "EBUSY" });
+    const spy = vi.spyOn(fsp, "rename");
+    for (let i = 0; i < 6; i++) spy.mockRejectedValueOnce(retryable);
+    spy.mockImplementation(rename);
+    await expect(store.update("items", "a", { count: 99 })).rejects.toBe(retryable);
+    expect(await store.get("items", "a")).toEqual({ id: "a", count: 1 });
+    expect(fs.readFileSync(store.file).equals(before)).toBe(true);
+    expect(fs.readdirSync(dir)).toEqual(["local-db.json"]);
+    await expect(store.update("items", "a", { count: 2 })).resolves.toEqual({ id: "a", count: 2 });
+    expect(await createLocalStore({ dataDir: dir }).get("items", "a")).toEqual({ id: "a", count: 2 });
+  });
+
+  it("serializes whole patches rather than racing against an unpublished snapshot", async () => {
+    await store.set("items", "a", { count: 0 });
+    const increments = Array.from({ length: 6 }, () =>
+      store.patchTogether([["items", "a"]], (item) => [{ count: item.count + 1 }]));
+    await Promise.all(increments);
+    expect(await createLocalStore({ dataDir: dir }).get("items", "a")).toEqual({ id: "a", count: 6 });
+  });
+
 });

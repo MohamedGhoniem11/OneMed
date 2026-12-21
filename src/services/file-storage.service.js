@@ -133,13 +133,25 @@ export async function readEncrypted(uploadId) {
   return { metadata: meta, buffer };
 }
 
-/** Remove the stored ciphertext for an upload (used by EDP erasure). */
-export async function deleteEncryptedFile(meta) {
-  if (!meta?.storagePath) return;
-  if (meta.storageDriver === "firebase") {
-    await getStorageBucket().file(meta.storagePath).delete({ ignoreNotFound: true }).catch(() => {});
-  } else {
-    await fs.promises.unlink(meta.storagePath).catch(() => {});
+/** Remove an original from the confirmed local synthetic upload tree. */
+export async function deleteEncryptedFile(meta, { directory = env.uploadDir } = {}) {
+  if (meta?.storageDriver !== "local" || !meta.patientId || typeof meta.id !== "string"
+      || !/^[a-zA-Z0-9_-]+$/.test(meta.id) || typeof meta.storagePath !== "string"
+      || !path.isAbsolute(meta.storagePath)) {
+    throw new Error("The upload metadata does not identify a local original.");
+  }
+  const root = path.resolve(directory);
+  const expected = path.join(root, safeSegment(meta.patientId), `${meta.id}.enc`);
+  if (path.relative(expected, path.resolve(meta.storagePath)) !== "") {
+    throw new Error("The original file does not belong to the confirmed upload directory.");
+  }
+  const parent = path.dirname(expected);
+  try {
+    const resolved = await fs.promises.realpath(parent);
+    if (path.relative(parent, resolved) !== "") throw new Error("The upload directory is redirected.");
+    await fs.promises.unlink(expected);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
   }
 }
 

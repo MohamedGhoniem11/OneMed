@@ -1,3 +1,4 @@
+import { callCloudAi } from "../services/llm.service.js";
 import { FieldPath } from "firebase-admin/firestore";
 import { getDb } from "../config/firebase.js";
 import { httpError } from "../utils/http-error.js";
@@ -12,6 +13,30 @@ import { env } from "../config/env.js";
  */
 
 const ID_FIELD = "__id__";
+const DEV_INDEX_SCAN_MAX = 500;
+
+function normalizeOrderBy(orderBy) {
+  const orders = Array.isArray(orderBy) ? [...orderBy] : orderBy ? [orderBy] : [];
+  if (!orders.some(({ field }) => field === ID_FIELD)) {
+    orders.push({ field: ID_FIELD, direction: orders.at(-1)?.direction || "asc" });
+  }
+  return orders;
+}
+
+function sortRecords(records, orders) {
+  return records
+    .filter((record) => orders.every(({ field }) => field === ID_FIELD || Object.hasOwn(record, field)))
+    .sort((a, b) => {
+      for (const { field, direction } of orders) {
+        const left = field === ID_FIELD ? a.id : a[field];
+        const right = field === ID_FIELD ? b.id : b[field];
+        if (left === right) continue;
+        const sign = left === null || (right !== null && left < right) ? -1 : 1;
+        return direction === "desc" ? -sign : sign;
+      }
+      return 0;
+    });
+}
 
 function toIso(value) {
   if (value && typeof value.toDate === "function") return value.toDate().toISOString();
@@ -48,6 +73,9 @@ function orderByField(field) {
 }
 
 const isNotFound = (error) => error?.code === 5 || error?.code === "not-found";
+const isMissingIndex = (error) => [9, "failed-precondition"].includes(error?.code)
+  && /requires (?:an? )?index/i.test(error?.message || "");
+const topLevel = (data) => ({ mergeFields: Object.keys(data).map((field) => new FieldPath(field)) });
 
 export function createFirestoreStore() {
   const db = getDb();
@@ -63,8 +91,11 @@ export function createFirestoreStore() {
 
     async getMany(name, ids) {
       if (ids.length === 0) return [];
-      const snapshots = await db.getAll(...ids.map((id) => db.collection(name).doc(id)));
-      return snapshots.map((snapshot) => (snapshot.exists ? toRecord(snapshot) : null));
+      const collection = db.collection(name);
+      const snapshots = await db.getAll(...ids.map((id) => collection.doc(id)));
+      const found = new Map(snapshots.filter((snapshot) => snapshot.exists)
+        .map((snapshot) => [snapshot.id, toRecord(snapshot)]));
+      return ids.map((id) => found.has(id) ? structuredClone(found.get(id)) : null);
     },
 
     async set(name, id, data, { merge = false } = {}) {
@@ -72,11 +103,11 @@ export function createFirestoreStore() {
       const clean = stripId(data);
       const ref = db.collection(name).doc(id);
       if (merge) {
-        // Preserve the local adapter's merged-document return contract for the
-        // rare partial update; full writes skip the extra network read.
-        const before = await ref.get();
-        await ref.set(clean, { merge });
-        return { id, ...toIso({ ...(before.exists ? before.data() : {}), ...clean }) };
+        return db.runTransaction(async (tx) => {
+          const before = await tx.get(ref);
+          tx.set(ref, clean, topLevel(clean));
+          return { id, ...toIso({ ...(before.exists ? before.data() : {}), ...clean }) };
+        });
       }
       await ref.set(clean);
       return { id, ...toIso(clean) };
@@ -86,6 +117,21 @@ export function createFirestoreStore() {
       const clean = stripId(data);
       const ref = await db.collection(name).add(clean);
       return { id: ref.id, ...toIso(clean) };
+    },
+
+    async patchTogether(refs, compute) {
+      const targets = refs.map(([name, id]) => db.collection(name).doc(id));
+      return db.runTransaction(async (tx) => {
+        const snapshots = await tx.getAll(...targets);
+        const docs = snapshots.map((s) => s.exists ? toRecord(s) : null);
+        const patches = compute(...docs);
+        return docs.map((doc, i) => {
+          if (!patches[i]) return doc;
+          const patch = stripId(patches[i]);
+          tx.set(targets[i], patch, topLevel(patch));
+          return { id: targets[i].id, ...doc, ...toIso(patch) };
+        });
+      });
     },
 
     async update(name, id, data) {
@@ -109,13 +155,8 @@ export function createFirestoreStore() {
 
     async vectorSearch(name, vector, { limit = 5, field = "embedding" } = {}) {
       if (env.llmDriver === "cloud" && name === "guidelineChunks") {
-        const res = await fetch(`${env.functionsBaseUrl}/searchGuidelines`, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ embedding: vector, limit }), signal: AbortSignal.timeout(20000),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw httpError(502, json.message || "Cloud guideline search failed");
-        return json.chunks || [];
+        const json = await callCloudAi("searchGuidelines", { embedding: vector, limit });
+        return Array.isArray(json.chunks) ? json.chunks : [];
       }
       try {
         const snapshot = await db.collection(name).findNearest(field, vector, {
@@ -137,45 +178,35 @@ export function createFirestoreStore() {
     },
 
     async query(name, { where = [], orderBy = [], limit, startAfter } = {}) {
-      const run = async (withOrder) => {
-        let query = db.collection(name);
-        for (const clause of where) query = query.where(clause.field, clause.op, clause.value);
-        if (withOrder) for (const clause of orderBy) query = query.orderBy(orderByField(clause.field), clause.direction);
-        if (withOrder && Number.isFinite(limit)) query = query.limit(limit);
-        if (withOrder && startAfter) {
-          const cursor = await db.collection(name).doc(startAfter).get();
-          if (cursor.exists) query = query.startAfter(cursor);
-        }
-        const snapshot = await query.get();
-        return snapshot.docs.map(toRecord);
-      };
-
+      const max = Number.isSafeInteger(limit) && limit >= 0 ? limit : undefined;
+      if (max === 0) return { items: [], nextCursor: null };
+      const collection = db.collection(name);
+      let filtered = collection;
+      for (const { field, op, value } of where) filtered = filtered.where(orderByField(field), op, value);
+      const orders = normalizeOrderBy(orderBy);
+      let query = filtered;
+      for (const { field, direction } of orders) query = query.orderBy(orderByField(field), direction);
+      if (max !== undefined) query = query.limit(max + 1);
+      if (startAfter) {
+        const cursor = await collection.doc(startAfter).get();
+        if (cursor.exists) query = query.startAfter(cursor);
+      }
       let items;
       try {
-        items = await run(orderBy.length > 0);
+        items = (await query.get()).docs.map(toRecord);
       } catch (error) {
-        const missingIndex = error?.code === 9 || /requires an index/i.test(error?.message || "");
-        if (!missingIndex || orderBy.length === 0) throw error;
-        // No composite index deployed yet: filter/sort in memory for correctness.
-        items = await run(false);
-        items.sort((a, b) => {
-          for (const { field, direction } of orderBy) {
-            const left = field === ID_FIELD ? a.id : a[field];
-            const right = field === ID_FIELD ? b.id : b[field];
-            if (left === right) continue;
-            const result = left < right ? -1 : 1;
-            return direction === "desc" ? -result : result;
-          }
-          return 0;
-        });
+        if (env.isProduction || !isMissingIndex(error)) throw error;
+        // Only a complete, bounded development result may be sorted locally.
+        const { docs } = await filtered.limit(DEV_INDEX_SCAN_MAX + 1).get();
+        if (docs.length > DEV_INDEX_SCAN_MAX) throw error;
+        items = sortRecords(docs.map(toRecord), orders);
         if (startAfter) {
-          const index = items.findIndex((doc) => doc.id === startAfter);
+          const index = items.findIndex((record) => record.id === startAfter);
           if (index >= 0) items = items.slice(index + 1);
         }
       }
-      const page = Number.isFinite(limit) ? items.slice(0, limit) : items;
-      const nextCursor = Number.isFinite(limit) && items.length > limit ? page[page.length - 1]?.id : null;
-      return { items: page, nextCursor };
+      const page = max === undefined ? items : items.slice(0, max);
+      return { items: page, nextCursor: items.length > page.length ? page.at(-1)?.id ?? null : null };
     },
   };
 }

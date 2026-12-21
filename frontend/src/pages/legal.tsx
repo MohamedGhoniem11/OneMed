@@ -1,78 +1,76 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { Card, PageHead } from '../components/ui';
+import { PublicFrame } from './public-ui/PublicFrame';
+import { usePublicCopy } from './public-ui/copy';
 
-/** Bilingual legal pages for the academic demo. Not legal advice. */
-const COPY = {
-  privacy: {
-    en: {
+const LEGAL = {
+  en: {
+    privacy: {
       title: 'Privacy Policy',
-      subtitle: 'How OneMed handles data in this academic demonstration.',
+      subtitle: 'What OneMed stores and how you can control access.',
       sections: [
-        ['Data we process', 'Profile details, national ID, clinical records, prescriptions, consent choices, emergency-contact details and audit events. All demo records are synthetic.'],
-        ['Why we process it', 'To provide a unified patient timeline, consent-gated clinical access, prescription fulfilment, emergency information and first-aid guidance.'],
-        ['Consent and control', 'Patients grant or revoke scoped access per institution or clinician. Privacy settings control exactly which fields appear on the public emergency page. Data deletion can be requested in-app and is processed within 30 days.'],
-        ['Protection', 'Uploaded originals are encrypted with AES-256-GCM. Access is logged in a hash-chained audit trail. Sessions use short-lived tokens with rotating refresh tokens.'],
-        ['Lawful basis and citation', 'This project is designed around Egypt Data Protection Law No. 151 of 2020. The source document also uses the year 2022 in some marketing sections; the 2020 citation is used throughout this application because it is the actual enacted law.'],
-        ['Localization limitation', 'Egyptian data-centre hosting is a deployment requirement for a real service. The academic demo does not configure a region and makes no claim of production compliance.'],
-        ['Contact', 'For this academic demonstration, contact the supervising faculty through your institution.'],
+        ['Use only synthetic information', 'OneMed stores profile details, identifiers, records, prescriptions, sharing choices, contacts and access events. Do not enter real personal, patient or contact information.'],
+        ['How the information is used', 'The information provides a patient timeline, access to records based on consent, prescription fulfillment and an optional emergency view. Charts and reports reflect only their documented sources.'],
+        ['What you choose to share', 'Treatment access requires your approval and has a defined scope. If you enable an emergency QR or NFC link, anyone with that link can view the fields you selected. Preview those fields before sharing, and revoke the link to stop future access. Local copies already saved by someone else cannot be recalled.'],
+        ['Requesting deletion', 'Recording a deletion request does not delete records. This version does not offer a deletion service for real patient records or guarantee a completion date or retention period.'],
+        ['Security and deployment limits', 'Protected pages use account, role and access checks. Access events can support review. These are implemented controls, not proof of production privacy, verified hosting location or legal compliance.'],
+        ['Contact', 'For questions about access or privacy, contact the person who provided your account through your institution.'],
       ],
     },
-    ar: {
-      title: 'سياسة الخصوصية',
-      subtitle: 'كيف تعالج OneMed البيانات في هذا العرض الأكاديمي.',
-      sections: [
-        ['البيانات التي نعالجها', 'بيانات الملف الشخصي والرقم القومي والسجلات والروشتات واختيارات الموافقة وبيانات اتصال الطوارئ وأحداث التدقيق. جميع بيانات العرض صناعية.'],
-        ['سبب المعالجة', 'لتوفير خط زمني موحّد للمريض، ووصول سريري مقيد بالموافقة، وتنفيذ الروشتات، ومعلومات الطوارئ، وإرشادات الإسعافات الأولية.'],
-        ['الموافقة والتحكم', 'يمنح المريض الوصول لكل مؤسسة أو طبيب أو يلغيه. تحدد إعدادات الخصوصية الحقول الظاهرة في صفحة الطوارئ العامة. يمكن طلب حذف البيانات من التطبيق ويُنفذ خلال 30 يومًا.'],
-        ['الحماية', 'تُشفّر الملفات الأصلية بخوارزمية AES-256-GCM. يُسجّل كل وصول في سلسلة تدقيق مشفّرة. تستخدم الجلسات رموزًا قصيرة الأجل مع تحديث دوري.'],
-        ['الأساس القانوني', 'صُمم هذا المشروع وفق قانون حماية البيانات المصرية رقم 151 لسنة 2020. تستخدم النسخة النهائية هذا التاريخ لأنه القانون الفعلي، مع الإشارة إلى أن بعض أقسام المستند الأصلي تذكر سنة 2022.'],
-        ['قيد التوطين', 'استضافة البيانات في مراكز بيانات مصرية شرط للتشغيل الفعلي. لا يضبط العرض الأكاديمي منطقة hosting ولا يدعي الامتثال الإنتاجي.'],
-        ['التواصل', 'هذا عرض أكاديمي؛ يمكن التواصل مع هيئة الإشراف الأكاديمي عبر المؤسسة التابعة لها.'],
-      ],
-    },
-  },
-  terms: {
-    en: {
+    terms: {
       title: 'Terms of Use',
-      subtitle: 'Academic demonstration terms and medical safety boundaries.',
+      subtitle: 'What you can use OneMed for and where its limits lie.',
       sections: [
-        ['No medical advice', 'OneMed is a navigation and data-connectivity tool. AI output is decision-support only. It never diagnoses, prescribes or replaces a qualified clinician. The treating doctor remains responsible for clinical decisions.'],
-        ['Emergency use', 'The public emergency page and first-aid chatbot are temporary assistance until professional help arrives. Always call emergency services (123) first.'],
-        ['Demo data', 'All names, records and identifiers in this build are synthetic. Do not enter real patient data into the demo.'],
-        ['Account responsibility', 'Staff MFA is enforced. Keep credentials confidential and report suspected misuse. Demo accounts are published for the academic presentation only.'],
-        ['Availability', 'This project is an academic prototype. Uptime, performance targets and penetration testing are documented as limitations, not guarantees.'],
+        ['Not medical advice', 'OneMed helps authorized users find and share information. AI output is decision support only. It does not diagnose, prescribe, or replace a qualified clinician. Clinical decisions remain with the treating professional.'],
+        ['Emergencies', 'Contact your local emergency service when immediate help is needed. The Emergency ID displays only selected information and is not a dispatch service. First-aid information does not replace professional help.'],
+        ['Synthetic use only', 'Use fictional data and approved synthetic accounts. Do not enter real patient data or use OneMed for clinical decisions, actual orders, or emergency treatment.'],
+        ['Account responsibility', 'Keep credentials and private links confidential. Do not use another person’s account or share someone else’s information. Ask your institution about suspected misuse.'],
+        ['Availability', 'This version has not been validated for clinical care. Availability, response times, regulatory approval and production readiness are not guaranteed.'],
       ],
     },
-    ar: {
-      title: 'شروط الاستخدام',
-      subtitle: 'شروط العرض الأكاديمي وحدود السلامة الطبية.',
-      sections: [
-        ['ليست نصيحة طبية', 'OneMed أداة للتنقل وربط البيانات. مخرجات الذكاء الاصطناعي للتقرير فقط، ولا تشخّص أو تصف دواءً أو تُغني عن الطبيب. الطبيب المعالج مسؤول عن القرارات السريرية.'],
-        ['الاستخدام الطارئ', 'صفحة الطوارئ وروبوت الإسعافات مساعدة مؤقتة حتى وصول المساعدة المتخصصة. اتصل بالإسعاف (١٢٣) أولًا دائمًا.'],
-        ['بيانات العرض', 'كل الأسماء والسجلات والمعرفات في هذه النسخة صناعية. لا تُدخل بيانات مرضى حقيقية في العرض.'],
-        ['مسؤولية الحساب', 'مفعّل المصادقة متعددة العوامل للعاملين. حافظ على سرية البيانات وأبلغ عن أي استخدام مشبوه. حسابات العرض منشورة للعرض الأكاديمي فقط.'],
-        ['التوفر', 'هذا المشروع نموذج أكاديمي. أهداف التوفر والأداء واختبار الاختراق موثقة كقيود وليست ضمانات.'],
-      ],
-    },
+    back: 'Back to home', related: 'Related information',
   },
-};
+  ar: {
+    privacy: {
+      title: 'سياسة الخصوصية',
+      subtitle: 'ما الذي يحفظه OneMed وكيف تتحكّم في الوصول إليه.',
+      sections: [
+        ['استخدم معلومات اصطناعية فقط', 'يحفظ OneMed تفاصيل الملف الشخصي والمعرّفات والسجلات والوصفات وخيارات المشاركة وجهات الاتصال وأحداث الوصول. لا تُدخل معلومات شخصية أو بيانات مرضى أو جهات اتصال حقيقية.'],
+        ['كيف تُستخدم هذه المعلومات؟', 'تُستخدم هذه المعلومات لعرض سجلات المريض بترتيب زمني، وإتاحة الوصول إليها بموافقته، ومتابعة صرف الوصفات، وعرض بيانات الطوارئ التي يختار مشاركتها. تعكس الرسوم والتقارير مصادر المعلومات الموثّقة فقط.'],
+        ['ما تختار مشاركته', 'يتطلّب الوصول بغرض العلاج موافقتك ويقتصر على نطاق محدّد. إذا فعّلت رابط الطوارئ عبر QR أو NFC، يمكن لأي شخص لديه الرابط رؤية الحقول التي اخترتها. عاينها قبل المشاركة وألغِ الرابط لمنع الوصول مستقبلاً. لا يمكن استرداد النسخ التي سبق أن حفظها الآخرون.'],
+        ['طلب الحذف', 'تسجيل طلب الحذف لا يحذف السجلات. لا يقدّم هذا الإصدار خدمة حذف لبيانات مرضى حقيقيين، ولا يضمن موعداً للإنجاز أو مدة للاحتفاظ بالبيانات.'],
+        ['حدود الحماية والتشغيل', 'تتحقّق الصفحات المحمية من الحساب والدور والصلاحيات. وقد تساعد سجلات الوصول في المراجعة. هذه ضوابط مطبّقة وليست إثباتاً للخصوصية في بيئة تشغيلية أو لموقع الاستضافة أو للامتثال القانوني.'],
+        ['التواصل', 'للاستفسار عن الوصول أو الخصوصية، تواصل عبر مؤسستك مع الشخص الذي منحك حسابك.'],
+      ],
+    },
+    terms: {
+      title: 'شروط الاستخدام',
+      subtitle: 'استخدامات OneMed وحدوده.',
+      sections: [
+        ['ليس نصيحة طبية', 'يساعد OneMed المستخدمين المصرّح لهم في العثور على المعلومات ومشاركتها. تُستخدم مخرجات الذكاء الاصطناعي لدعم القرار فقط، ولا تقدّم تشخيصاً أو وصفة ولا تحل محل مختص مؤهّل. تبقى القرارات السريرية مسؤولية المختص المعالج.'],
+        ['حالات الطوارئ', 'اتصل بخدمة الطوارئ المحلية إذا احتجت إلى مساعدة عاجلة. تعرض بطاقة الطوارئ المعلومات التي اخترتها فقط ولا تتولّى إرسال فرق الإسعاف. معلومات الإسعافات الأولية ليست بديلاً عن المساعدة المتخصصة.'],
+        ['بيانات اصطناعية فقط', 'استخدم بيانات خيالية وحسابات اصطناعية معتمدة. لا تُدخل بيانات مرضى حقيقيين ولا تستخدم OneMed لاتخاذ قرارات سريرية أو تنفيذ طلبات فعلية أو تقديم علاج طارئ.'],
+        ['مسؤولية الحساب', 'حافظ على سرية بيانات الدخول والروابط الخاصة. لا تستخدم حساباً لغيرك ولا تشارك معلومات شخص آخر. استفسر من مؤسستك عند الاشتباه في إساءة الاستخدام.'],
+        ['التوفّر', 'لم يُتحقّق من صلاحية هذا الإصدار للاستخدام السريري. ولا يضمن استمرارية التوفّر أو سرعة الاستجابة أو الموافقة التنظيمية أو الجاهزية للتشغيل.'],
+      ],
+    },
+    back: 'العودة إلى الصفحة الرئيسية', related: 'معلومات ذات صلة',
+  },
+} as const;
 
 function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
-  const { i18n } = useTranslation();
-  const lang = i18n.language === 'ar' ? 'ar' : 'en';
-  const copy = COPY[kind][lang];
-  return <>
-    <PageHead title={copy.title} subtitle={copy.subtitle}/>
-    <Card pad><div className="card-body">{copy.sections.map(([heading, body], i) => (
-      <section key={i} style={{ marginBottom: 20 }}>
-        <h2 style={{ fontSize: 17, marginBottom: 6 }}>{heading}</h2>
-        <p style={{ color: 'var(--muted)', lineHeight: 1.7 }}>{body}</p>
-      </section>
-    ))}<p className="disclaimer">© 2026 OneMed · Academic demonstration · Law No. 151 of 2020</p>
-    <Link className="btn outline" to="/">{lang === 'ar' ? 'العودة للرئيسية' : 'Back to home'}</Link></div></Card>
-  </>;
+  const { language, copy } = usePublicCopy();
+  const lang = LEGAL[language];
+  const policy = lang[kind];
+  return <PublicFrame kind="reading">
+    <article className="public-container public-policy" aria-labelledby="public-policy-heading">
+      <header><h1 id="public-policy-heading">{policy.title}</h1><p>{policy.subtitle}</p></header>
+      {policy.sections.map(([heading, body]) => <section key={heading}><h2>{heading}</h2><p>{body}</p></section>)}
+      <nav aria-label={lang.related}>
+        <Link className="btn outline" to="/">{lang.back}</Link>
+        <Link to={kind === 'privacy' ? '/terms' : '/privacy'}>{kind === 'privacy' ? copy.terms : copy.privacy}</Link>
+      </nav>
+    </article>
+  </PublicFrame>;
 }
 
 export const PrivacyPage = () => <LegalPage kind="privacy"/>;

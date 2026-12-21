@@ -1,49 +1,67 @@
-# dependencies
-node_modules
+# Local dependencies and builds
+node_modules/
+/frontend/dist/
+coverage/
+.vercel/
+.firebase/
+.tesseract/
 
-# local secrets / environment
+# Private environment / provider credentials. Track only the reviewed root template.
 .env
 .env.*
-!.env.example
-
-# Firebase service account keys (never commit any credential file)
-serviceAccountKey.json
-*serviceAccountKey*.json
-*firebase-adminsdk*.json
+!/.env.example
+.envrc
+.envrc.*
+.npmrc
+.netrc
+_netrc
+*serviceAccount*.json
 *service-account*.json
+*service_account*.json
+*firebase-adminsdk*.json
+*firebase_adminsdk*.json
+application_default_credentials.json
 *.pem
 *.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
 
-# Temporary browser test fixtures
-frontend/public/__*.json
-
-# runtime data (local persistence adapter + generated dev secrets)
+# Private runtime records, local identities, uploads, backups and Firebase exports
 /data/
-tests/.tmp-data/
+/uploads/
+/backups/
+/exports/
+firebase-export-*/
+/tests/.tmp-data/
 
-# build output
-frontend/dist/
-coverage/
-
-# logs
-*.log
-npm-debug.log*
-
-# Playwright artifacts
-frontend/playwright-report/
-frontend/test-results/
-
-# Impeccable local screenshots
+# Browser sessions, screenshots, traces, local audit evidence and scanner reports
+**/playwright/.auth/
+**/.playwright/.auth/
+playwright-report/
+blob-report/
+test-results/
+/frontend/public/__*.json
+/reports/
+/gitleaks*.json
+/gitleaks*.sarif
 .impeccable/
 
-# Local agent tooling artifacts
+# Logs / tooling
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
 .agents/
 skills-lock.json
 
-# Internal reports / team guides (kept outside the public repo)
+# Internal working reports (maintained public documentation lives in documentation/)
 FINAL-REPORT.md
 PERFORMANCE.md
 AI-ASSISTANT.md
 AI-TEST-RESULTS.md
 TEAM-SETUP.md
+VERCEL-DEPLOY.md
 docs/

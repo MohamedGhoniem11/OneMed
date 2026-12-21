@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { loadDB, resetDB } from './data/demo';
-import { register } from './api/client';
+import { getSession, login, register, saveSession, verifyMfa, verifyOtp } from './api/client';
 import i18n from './i18n';
 
 describe('OneMed front-end demo data', () => {
-  beforeEach(() => { resetDB(); });
+  beforeEach(() => { resetDB(); saveSession(null); });
 
   it('seeds all six roles and realistic patient data', () => {
     const db = loadDB();
@@ -17,18 +17,13 @@ describe('OneMed front-end demo data', () => {
     expect(db.guidelines.length).toBeGreaterThan(3);
   });
 
-  it('keeps emergency privacy flags and QR tokens consistent', () => {
-    const db = loadDB();
-    for (const p of db.emergencyProfiles) {
-      expect(p.token).toMatch(/^em-/);
-      expect(db.patients.some(x => x.id === p.patientId)).toBe(true);
-      expect(typeof p.settings.showBloodType).toBe('boolean');
-    }
+  it('does not persist any emergency bearer or simulated public profile in browser demo storage', () => {
+    expect(loadDB()).not.toHaveProperty('emergencyProfiles');
   });
 
   it('stores every collected patient field from registration', async () => {
     const r = await register({
-      name:'Field Test', email:'fields@example.com', password:'Test!onemed1', role:'patient',
+      nameEn:'Field Test', nameAr:'حساب تجريبي', email:'fields@example.com', password:'Test!onemed1', role:'patient',
       phone:'01012345678', emergencyContact:{name:'Kin',relationship:'Sibling',phone:'01099998888'},
       patient:{ nationalId:'29001010109999', dateOfBirth:'1992-02-03', gender:'female', bloodGroup:'B+',
         city:'Alexandria', address:'Test street', allergies:['Penicillin'], chronicDiseases:['Asthma'] },
@@ -36,12 +31,23 @@ describe('OneMed front-end demo data', () => {
     const db = loadDB();
     const user = db.users.find(u => u.email==='fields@example.com')!;
     const patient = db.patients.find(p => p.userId===user.uid)!;
-    expect(r.devCode).toMatch(/^\d{6}$/);
+    expect(r).toEqual({ requiresOtp: false });
+    expect(user).toMatchObject({status:'active',name:'Field Test',nameEn:'Field Test',nameAr:'حساب تجريبي'});
+    expect(user).not.toHaveProperty('pendingOtp');
+    expect(getSession()).toBeNull();
     expect(patient.nationalId).toBe('29001010109999');
     expect(patient.dateOfBirth).toBe('1992-02-03');
     expect(patient.bloodGroup).toBe('B+');
     expect(patient.allergies).toEqual(['Penicillin']);
-    expect(db.emergencyProfiles.some(p => p.patientId===user.uid)).toBe(true);
+    expect(db).not.toHaveProperty("emergencyProfiles");
+  });
+
+  it('allows password-only demo sign-in and exposes no browser verification API', async () => {
+    await expect(verifyOtp('unused', '')).rejects.toMatchObject({ status: 404 });
+    await expect(verifyMfa('unused', '')).rejects.toMatchObject({ status: 404 });
+    const result = await login('karim.doctor@example.com','Demo!onemedD1');
+    expect(result.kind).toBe('session');
+    expect(getSession()?.user.role).toBe('doctor');
   });
 
   it('has bilingual translations for key screens', () => {

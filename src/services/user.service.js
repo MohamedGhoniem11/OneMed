@@ -1,4 +1,6 @@
 import { getIdp } from "../auth/index.js";
+import { normalizeFullName, validFullName } from "../../shared/person-names.js";
+import { httpError } from "../utils/http-error.js";
 import { getStore } from "../store/index.js";
 
 const COLLECTION = "users";
@@ -20,17 +22,14 @@ export const updateProfile = async (id, data) => {
   const existing = await getStore().get(COLLECTION, id);
   if (!existing) return null;
 
+  if (data.name && !data.nameEn && existing.nameEn) {
+    // Older clients edit the compatibility display. Keep it and the English spelling in sync.
+    if (!validFullName(data.name, "en")) throw httpError(400, "Update both full name spellings");
+    const nameEn = normalizeFullName(data.name);
+    data = { ...data, name: nameEn, nameEn };
+  }
   if (data.name) await getIdp().updateUser(id, { displayName: data.name });
   await getStore().update(COLLECTION, id, { ...data, updatedAt: new Date() });
-  return getById(id);
-};
-
-export const setRole = async (id, role) => {
-  const existing = await getStore().get(COLLECTION, id);
-  if (!existing) return null;
-
-  await getIdp().setCustomUserClaims(id, { role });
-  await getStore().update(COLLECTION, id, { role, updatedAt: new Date() });
   return getById(id);
 };
 

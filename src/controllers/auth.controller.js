@@ -10,6 +10,7 @@ import {
   resendOtpSchema,
 } from "../schemas/user.schema.js";
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from "../utils/cookies.js";
+import { httpError } from "../utils/http-error.js";
 
 const meta = (req) => ({ ip: req.ip ?? "", userAgent: req.get("user-agent") ?? "" });
 
@@ -22,6 +23,8 @@ function sendSession(res, payload) {
 export async function register(req, res, next) {
   try {
     const data = validate(registerSchema, req.body);
+    // Omitted means not recorded. Do not persist an empty string as a clinical value.
+    if (data.patient?.bloodGroup === "") throw httpError(400, "Omit the blood group if it is not recorded.");
     res.status(201).json(await service.register(data));
   } catch (err) {
     next(err);

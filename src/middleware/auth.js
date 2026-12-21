@@ -1,7 +1,7 @@
 import { verifyAccessToken, touchSession } from "../services/session.service.js";
 import { loadAffiliation } from "./consent.js";
 import { can } from "../constants/permissions.js";
-import { getStore } from "../store/index.js";
+import { httpError } from "../utils/http-error.js";
 
 /**
  * Authenticate a OneMed access token and confirm its server-side session is
@@ -32,11 +32,13 @@ export const authenticate = async (req, res, next) => {
     await loadAffiliation(req);
     next();
   } catch (error) {
-    const status = error?.status && error.status >= 400 && error.status < 500 ? error.status : 401;
-    res.status(status).json({
-      message: status === 401 ? "Invalid or expired token" : error.message,
-      requestId: req.id,
-    });
+    if (error?.status === 401) return next(httpError(401, "Invalid or expired token"));
+    if (error?.status === 403) {
+      const reason = ["Account is inactive", "Institution is inactive", "Institution affiliation is inconsistent"]
+        .includes(error.message) ? error.message : "Forbidden";
+      return next(httpError(403, reason));
+    }
+    return next(httpError(500, "Authentication could not be completed"));
   }
 };
 
@@ -47,18 +49,15 @@ export const requireRole =
       ? next()
       : res.status(403).json({ message: "Forbidden", requestId: req.id });
 
-/** Clinical writes require a verified doctor profile when one exists. */
-export const requireVerifiedDoctor = async (req, res, next) => {
-  try {
-    if (req.user?.role !== "doctor") return next();
-    const profile = await getStore().get("doctors", req.user.uid);
-    if (!profile || profile.verified !== true) {
-      return res.status(403).json({ message: "A verified doctor profile is required", requestId: req.id });
-    }
-    next();
-  } catch {
-    res.status(500).json({ message: "Internal Server Error", requestId: req.id });
+/** Clinical routes run this only after authenticated affiliation is resolved. */
+export const requireVerifiedDoctor = (req, _res, next) => {
+  if (req.user?.role !== "doctor") return next();
+  const profile = req.doctorProfile;
+  if (req.userRecord?.status !== "active" || profile?.verified !== true || profile.active === false || profile.disabled === true
+      || (req.affiliation?.institutionId && req.affiliation.active !== true)) {
+    return next(httpError(403, "An active, verified doctor profile is required"));
   }
+  return next();
 };
 
 /** Capability-based guard; the matrix lives in constants/permissions.js. */

@@ -3,7 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import routes from "./routes/index.js";
-import { env } from "./config/env.js";
+import { ConfigError, env } from "./config/env.js";
 import { requestId } from "./middleware/request-id.js";
 import { globalLimiter } from "./middleware/rate-limit.js";
 import auditMiddleware from "./middleware/audit.js";
@@ -13,7 +13,13 @@ import { httpError } from "./utils/http-error.js";
 const app = express();
 
 app.disable("x-powered-by");
-if (env.trustProxy) app.set("trust proxy", env.trustProxy);
+if (env.trustProxy) {
+  try {
+    app.set("trust proxy", env.trustProxy);
+  } catch {
+    throw new ConfigError("TRUST_PROXY must be a valid proxy address list or hop count.");
+  }
+}
 
 app.use(requestId);
 app.use(
@@ -25,22 +31,24 @@ app.use(
   }),
 );
 
-const allowAllOrigins = env.corsOrigins.includes("*");
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowAllOrigins || env.corsOrigins.includes(origin)) {
+      if (!origin || env.corsOrigins.includes(origin)) {
         return callback(null, true);
       }
       return callback(httpError(403, "Origin is not allowed by CORS"));
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
-    exposedHeaders: ["X-Request-Id"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id", "X-OneMed-Latitude", "X-OneMed-Longitude"],
+    exposedHeaders: ["X-Request-Id", "X-Next-Cursor"],
     credentials: true,
     maxAge: 600,
   }),
 );
+
+// Cheap process liveness; the legacy root response remains unchanged.
+app.get("/api/health", (_req, res) => res.set("Cache-Control", "no-store").json({ status: "ok" }));
 
 app.use(globalLimiter);
 app.use(express.json({ limit: env.jsonBodyLimit }));

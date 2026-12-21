@@ -39,7 +39,8 @@ describe("prescription parser", () => {
 
   it("parses Arabic frequency and duration tokens", () => {
     const item = parseLine("أوميبرازول 20 مجم مرة يومياً لمدة 5");
-    expect(item?.name).toContain("أوميبرازول");
+    expect(item?.name).toBe("أوميبرازول");
+    expect(item?.dose).toBe("20 مجم");
     expect(item?.frequency).toContain("مرة");
     expect(item?.duration).toContain("لمدة");
   });
@@ -48,4 +49,16 @@ describe("prescription parser", () => {
     const { warnings } = parse(SAMPLE, { confidence: 42 });
     expect(warnings.some((warning) => /Low OCR confidence \(42%\)/.test(warning))).toBe(true);
   });
+  it("does not choose a partial dose from an unclear range", () => {
+    const item = parseLine("Synthetic medicine 5-10 mg");
+    expect(item?.dose).toBe("");
+    expect(item?.needsReview).toBe(true);
+  });
+
+  it("marks low OCR confidence as reviewable even if a dose was recognized", () => {
+    const { items } = parse(SAMPLE, { confidence: 60 });
+    expect(items).toHaveLength(4);
+    expect(items.every((item) => item.needsReview)).toBe(true);
+  });
+
 });

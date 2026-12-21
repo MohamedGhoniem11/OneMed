@@ -1,76 +1,87 @@
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import canvasLib from "@napi-rs/canvas";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { httpError } from "../utils/http-error.js";
+import { assertDocumentBytes, extractText } from "./ocr.service.js";
 
-/**
- * Text extraction from digital PDFs using PDF.js (local WASM, no cloud call).
- * Scanned PDFs have no text layer; those are stored as artifacts and flagged for
- * manual review rather than pretending OCR succeeded.
- */
-export async function extractPdfText(buffer) {
-  if (!Buffer.isBuffer(buffer) || !buffer.subarray(0, 5).toString("latin1").startsWith("%PDF-")) {
-    throw httpError(400, "Not a valid PDF file");
-  }
-  let doc;
+const IMAGE_OPERATORS = new Set([
+  OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject,
+  OPS.paintImageXObjectRepeat, OPS.paintInlineImageXObjectGroup,
+]);
+const MAX_PDF_PAGES = 10;
+const MAX_WORK_MS = 45_000;
+const timeout = () => httpError(503, "Document reading took too long. Retry, split the document, or enter the values manually.");
+
+async function readScan(page, canvasFactory, expires) {
+  const size = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(5, 3000 / Math.max(size.width, size.height)) });
+  const bitmap = canvasFactory.create(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  let timer;
+  const render = page.render({ canvasContext: bitmap.context, viewport });
   try {
-    doc = await getDocument({
-      data: new Uint8Array(buffer),
-      useSystemFonts: true,
-      disableFontFace: true,
-      isEvalSupported: false,
-    }).promise;
-    const pages = [];
-    for (let pageNo = 1; pageNo <= doc.numPages; pageNo += 1) {
-      const page = await doc.getPage(pageNo);
-      const content = await page.getTextContent();
-      pages.push(content.items.map((item) => item.str).filter(Boolean).join(" "));
-    }
-    return { text: pages.join("\n").trim(), pages: doc.numPages };
-  } catch (error) {
-    if (error?.status) throw error;
-    throw httpError(400, `Could not read PDF: ${error.message}`);
+    await Promise.race([render.promise, new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(timeout());
+        render.cancel();
+      }, Math.max(1, expires - performance.now()));
+    })]);
+    const remaining = expires - performance.now();
+    if (remaining <= 0) throw timeout();
+    return await extractText(bitmap.canvas.toBuffer("image/png"), { timeoutMs: remaining });
   } finally {
-    // PDF.js 6 exposes cleanup(); older builds expose destroy().
-    const release = doc && (typeof doc.cleanup === "function" ? doc.cleanup : doc.destroy);
-    if (release) await release.call(doc).catch(() => {});
+    clearTimeout(timer);
+    canvasFactory.destroy(bitmap);
   }
 }
 
-/** Rasterize PDF pages to PNG for OCR of scanned documents. */
-export async function rasterizePdf(buffer, { maxPages = 10 } = {}) {
-  if (!Buffer.isBuffer(buffer) || !buffer.subarray(0, 5).toString("latin1").startsWith("%PDF-")) {
-    throw httpError(400, "Not a valid PDF file");
+async function hasScannedContent(page, text) {
+  if (!text) return true;
+  // A short selectable header can cover a raster scan on the same page.
+  // Keep digital text exact for fuller text layers, and review every result.
+  if (text.length > 180) return false;
+  const { fnArray } = await page.getOperatorList();
+  return fnArray.some((op) => IMAGE_OPERATORS.has(op));
+}
+
+export async function extractPdfText(buffer) {
+  assertDocumentBytes(buffer);
+  if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+    throw httpError(400, "Not a valid PDF file.");
   }
-  let doc;
+  const task = getDocument({
+    data: new Uint8Array(buffer), useSystemFonts: true, disableFontFace: true,
+    isEvalSupported: false, maxImageSize: 24000000,
+  });
+  const expires = performance.now() + MAX_WORK_MS;
   try {
-    doc = await getDocument({ data: new Uint8Array(buffer), useSystemFonts: true, disableFontFace: true, isEvalSupported: false }).promise;
-    const images = [];
-    for (let pageNo = 1; pageNo <= Math.min(doc.numPages, maxPages); pageNo += 1) {
-      const page = await doc.getPage(pageNo);
-      const operators = await page.getOperatorList();
-      for (let i = 0; i < operators.fnArray.length; i += 1) {
-        const name = operators.argsArray[i]?.[0];
-        if (typeof name !== "string") continue;
-        const img = await page.objs.get(name);
-        if (!img?.data || !img.width || !img.height) continue;
-        if (img.data[0] === 0xff && img.data[1] === 0xd8) { images.push(Buffer.from(img.data)); continue; }
-        const rgba = new Uint8ClampedArray(img.width * img.height * 4);
-        const source = img.data;
-        if (source.length === rgba.length) rgba.set(source);
-        else for (let p = 0, q = 0; p < rgba.length; p += 4, q += 3) {
-          rgba[p] = source[q]; rgba[p + 1] = source[q + 1]; rgba[p + 2] = source[q + 2]; rgba[p + 3] = 255;
+    const doc = await task.promise;
+    if (doc.numPages > MAX_PDF_PAGES) throw httpError(413, "Split the PDF into files of at most 10 pages.");
+    const pages = [];
+    const scores = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      if (performance.now() >= expires) throw timeout();
+      const page = await doc.getPage(i);
+      try {
+        const content = await page.getTextContent();
+        const text = content.items.map((item) => (item.str || "") + (item.hasEOL ? "\n" : " ")).join("").trim();
+        if (!(await hasScannedContent(page, text))) {
+          pages.push(text);
+          continue;
         }
-        const canvas = canvasLib.createCanvas(img.width, img.height);
-        canvas.getContext("2d").putImageData(new canvasLib.ImageData(rgba, img.width, img.height), 0, 0);
-        images.push(canvas.toBuffer("image/png"));
+        const scan = await readScan(page, doc.canvasFactory, expires);
+        pages.push(scan.text || text);
+        scores.push(scan.confidence ?? 0);
+      } finally {
+        page.cleanup();
       }
     }
-    return images;
+    return {
+      text: pages.join("\n").trim(), pages: doc.numPages,
+      confidence: scores.length ? Math.min(...scores) : null,
+      sourceFormat: scores.length ? "pdf_ocr" : "pdf",
+    };
   } catch (error) {
     if (error?.status) throw error;
-    throw httpError(400, `Could not rasterize PDF: ${error.message}`);
+    throw httpError(422, "Could not read PDF. Try an unlocked PDF or a clear PNG or JPEG.");
   } finally {
-    const release = doc && (typeof doc.cleanup === "function" ? doc.cleanup : doc.destroy);
-    if (release) await release.call(doc).catch(() => {});
+    await task.destroy().catch(() => {});
   }
 }

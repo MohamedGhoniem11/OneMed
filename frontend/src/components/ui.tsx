@@ -4,20 +4,85 @@ import React, {
 import { X, CheckCircle2, AlertCircle, ArrowLeft, Copy, Droplet, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useKeyboardViewport } from '../hooks/useKeyboardViewport';
+
+type ControlSize = 'regular' | 'compact';
+type ButtonVariant = 'default' | 'primary' | 'navy' | 'outline' | 'danger';
+type ButtonProps = React.ComponentPropsWithoutRef<'button'> & { variant?: ButtonVariant; size?: ControlSize };
+const classNames = (...classes: Array<string | false | undefined>) => classes.filter(Boolean).join(' ');
+
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant='default', size='regular', className, type='button', ...props }, ref,
+) {
+  return <button {...props} type={type} ref={ref}
+    className={classNames('btn', variant !== 'default' && variant, size === 'compact' && 'sm', className)}/>;
+});
+export const IconButton = React.forwardRef<HTMLButtonElement, React.ComponentPropsWithoutRef<'button'> & {
+  'aria-label': string;
+}>(function IconButton({ className, type='button', ...props }, ref) {
+  return <button {...props} type={type} ref={ref} className={classNames('icon-btn', className)}/>;
+});
+export const Input = React.forwardRef<HTMLInputElement, React.ComponentPropsWithoutRef<'input'>>(function Input(
+  { className, ...props }, ref,
+) {
+  return <input {...props} ref={ref} className={classNames('input', className)}/>;
+});
+export const Select = React.forwardRef<HTMLSelectElement, React.ComponentPropsWithoutRef<'select'>>(function Select(
+  { className, ...props }, ref,
+) {
+  return <select {...props} ref={ref} className={classNames('input', className)}/>;
+});
+
+type SwitchProps = {
+  label: React.ReactNode; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean;
+  className?: string; control?: 'checkbox' | 'button'; icon?: React.ReactNode; describedBy?: string;
+  id?: string; name?: string;
+};
+export function Switch({ label, checked, onChange, disabled, className, control='checkbox', icon, describedBy, id, name }: SwitchProps) {
+  const wrapper = classNames('switch', className);
+  const content = <span className="switch-label">{icon && <span aria-hidden="true">{icon}</span>}{label}</span>;
+  const track = <span className="switch-track" aria-hidden="true"/>;
+  return control === 'button'
+    ? <button id={id} name={name} type="button" role="switch" className={wrapper} aria-checked={checked}
+        aria-describedby={describedBy} disabled={disabled} onClick={() => onChange(!checked)}>{content}{track}</button>
+    : <label className={wrapper}>{content}<input id={id} name={name} className="switch-control" type="checkbox"
+        role="switch" disabled={disabled} checked={checked} aria-describedby={describedBy}
+        onChange={event => onChange(event.currentTarget.checked)}/>{track}</label>;
+}
+
+export function DataTable({ children, caption, className, responsive='scroll' }: {
+  children: React.ReactNode; caption: string; className?: string; responsive?: 'scroll' | 'stack';
+}) {
+  return <div className="table-wrap" tabIndex={responsive === 'scroll' ? 0 : undefined} role="region" aria-label={caption}>
+    <table role={responsive === 'stack' ? 'table' : undefined} className={classNames('tbl', responsive === 'stack' && 'data-table--stack', className)}><caption className="sr-only">{caption}</caption>{children}</table>
+  </div>;
+}
+export function StatStrip({ children, label }: {children: React.ReactNode; label?: string}) {
+  return <div className="stat-strip" role={label ? 'group' : undefined} aria-label={label}>{children}</div>;
+}
 
 type Toast = { id:number; message:string; error?:boolean };
 const ToastCtx = createContext<{toast:(m:string,error?:boolean)=>void}>({toast:()=>{}});
 export function ToastProvider({children}:{children:React.ReactNode}) {
   const [items,setItems] = useState<Toast[]>([]);
+  const counter = useRef(0);
+  const timers = useRef(new Map<number, number>());
+  useEffect(() => () => {
+    timers.current.forEach(timer => window.clearTimeout(timer));
+    timers.current.clear();
+  }, []);
   const toast = (message:string, error=false) => {
-    const id=Date.now()+Math.random();
+    const id = ++counter.current;
     setItems(p=>[...p,{id,message,error}]);
-    setTimeout(()=>setItems(p=>p.filter(x=>x.id!==id)),4200);
+    timers.current.set(id, window.setTimeout(() => {
+      timers.current.delete(id);
+      setItems(p=>p.filter(item=>item.id!==id));
+    }, 4200));
   };
   return <ToastCtx.Provider value={{toast}}>{children}
-    <div className="toast-stack" role="status" aria-live="polite">
+    <div className="toast-stack" role="status" aria-live="polite" aria-atomic="false">
       {items.map(t=><div key={t.id} className={`toast ${t.error?'err':''}`}>
-        {t.error?<AlertCircle size={16}/>:<CheckCircle2 size={16}/>} {t.message}
+        {t.error?<AlertCircle size={16} aria-hidden="true"/>:<CheckCircle2 size={16} aria-hidden="true"/>} {t.message}
       </div>)}
     </div>
   </ToastCtx.Provider>;
@@ -25,20 +90,24 @@ export function ToastProvider({children}:{children:React.ReactNode}) {
 export const useToast = () => useContext(ToastCtx);
 
 export function Card({title, action, children, className='', pad=true, style}:{title?:string;action?:React.ReactNode;children:React.ReactNode;className?:string;pad?:boolean;style?:React.CSSProperties}) {
-  return <section style={style} className={`card ${className} ${pad?'':'pad0'}`}>{title && <div className="card-head"><h2>{title}</h2>{action}</div>}<div className={pad?'':'card-body'}>{children}</div></section>;
+  return <section style={style} className={classNames('card', !pad && 'pad0', !!title && 'card--headed', className)}>
+    {title && <div className="card-head"><h2>{title}</h2>{action}</div>}
+    <div className={title || !pad ? 'card-body' : undefined}>{children}</div>
+  </section>;
 }
-export function Badge({children,tone='blue'}:{children:React.ReactNode;tone?:'blue'|'green'|'red'|'amber'|'gray'}) { return <span className={`badge ${tone}`}>{children}</span>; }
+export function Badge({children,tone='blue'}:{children:React.ReactNode;tone?:'blue'|'green'|'red'|'amber'|'gray'}) { return <span className={`badge ${tone}`} title={typeof children === 'string' ? children : undefined}><span className="badge-label">{children}</span></span>; }
 
 type InjectableFieldProps = { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean };
 export function Field({label,hint,error,children,id:idProp}:{label:string;hint?:string;error?:string;children:React.ReactNode;id?:string}) {
   const generated = useId();
-  const inputId = idProp || `field-${generated}`;
+  const childProps = isValidElement(children) ? children.props as InjectableFieldProps : null;
+  const inputId = idProp || childProps?.id || `field-${generated}`;
   const hintId = `${inputId}-hint`;
   const errorId = `${inputId}-error`;
   let controlled: React.ReactNode = children;
   if (isValidElement(children)) {
     const props = children.props as InjectableFieldProps;
-    const injected: InjectableFieldProps = { id: props.id || inputId, 'aria-invalid': !!error || undefined };
+    const injected: InjectableFieldProps = { id: inputId, 'aria-invalid': error ? true : props['aria-invalid'] };
     const describedBy = [props['aria-describedby'], error ? errorId : null, hint ? hintId : null].filter(Boolean);
     if (describedBy.length) injected['aria-describedby'] = describedBy.join(' ');
     controlled = cloneElement(children as React.ReactElement<InjectableFieldProps>, injected);
@@ -53,7 +122,7 @@ export function Field({label,hint,error,children,id:idProp}:{label:string;hint?:
 export function Empty({message}:{message?:string}) { const {t}=useTranslation(); return <div className="empty">{message || t('noRecords')}</div>; }
 
 /** Shared focus trap + Escape + focus restore for every dialog-backed surface. */
-function useDialogA11y(onClose:()=>void) {
+function useDialogA11y(onClose:()=>void, initialFocusRef?: React.RefObject<HTMLElement | null>) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -62,8 +131,10 @@ function useDialogA11y(onClose:()=>void) {
     const dialog = ref.current;
     const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ) || []);
-    (focusable()[0] || dialog)?.focus();
+    ) || []).filter(item => item.tabIndex >= 0 && !item.closest('[hidden],[inert],[aria-hidden="true"]'));
+    const preferred = initialFocusRef?.current;
+    const start = preferred && dialog?.contains(preferred) && !preferred.matches(':disabled') ? preferred : focusable()[0] || dialog;
+    start?.focus({ preventScroll: true });
     const onKey=(e:KeyboardEvent)=>{
       if(e.key==='Escape'){ e.preventDefault(); closeRef.current(); return; }
       if(e.key!=='Tab' || !dialog) return;
@@ -74,31 +145,35 @@ function useDialogA11y(onClose:()=>void) {
       else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); (first || dialog).focus(); }
     };
     document.addEventListener('keydown',onKey,true);
-    return ()=>{ document.removeEventListener('keydown',onKey,true); previous?.focus(); };
-  },[]);
+    return ()=>{ document.removeEventListener('keydown',onKey,true); if (previous?.isConnected) previous.focus({ preventScroll: true }); };
+  },[initialFocusRef]);
   return ref;
 }
 
-export function Modal({title,children,onClose,footer,className=''}:{title:string;children:React.ReactNode;onClose:()=>void;footer?:React.ReactNode;className?:string}) {
+type ModalProps = {title:string;children:React.ReactNode;onClose:()=>void;footer?:React.ReactNode;className?:string;presentation?:'dialog'|'drawer';headingAs?:'h2'|'h3';initialFocusRef?:React.RefObject<HTMLElement|null>};
+export function Modal({title,children,onClose,footer,className='', presentation='dialog', headingAs:Heading='h3', initialFocusRef}:ModalProps) {
   const {t}=useTranslation();
   const titleId = `modal-${useId()}`;
-  const ref = useDialogA11y(onClose);
-  return <div className="modal-layer">
+  const ref = useDialogA11y(onClose, initialFocusRef);
+  const layerRef = useRef<HTMLDivElement>(null);
+  useKeyboardViewport(layerRef);
+  return <div ref={layerRef} className={classNames('modal-layer', presentation === 'drawer' && 'drawer-layer')}>
     <button type="button" className="modal-backdrop" aria-label={t('close')} tabIndex={-1} onClick={onClose}/>
     <div className={`modal ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
-      <div className="modal-head"><h3 id={titleId}>{title}</h3><button className="btn sm" onClick={onClose} aria-label={t('close')}><X size={16}/></button></div>
+      <div className="modal-head"><Heading id={titleId}>{title}</Heading><IconButton onClick={onClose} aria-label={t('close')}><X size={16} aria-hidden="true"/></IconButton></div>
       <div className="modal-body">{children}</div>{footer && <div className="modal-foot">{footer}</div>}
     </div>
   </div>;
 }
 
-/** Lightweight dialog used for menus and the mobile "More" sheet. */
+export function Drawer(props: Omit<ModalProps, 'presentation'>) { return <Modal {...props} presentation="drawer"/>; }
+
 /** Consistent destructive-action confirmation used by remove buttons. */
 export function ConfirmDialog({title,message,onConfirm,onClose,busy=false,confirmLabel,variant='danger'}:{title:string;message:string;onConfirm:()=>void;onClose:()=>void;busy?:boolean;confirmLabel?:string;variant?:'danger'|'primary'}) {
   const {t}=useTranslation();
   return <Modal title={title} onClose={onClose} footer={<>
-    <button className="btn outline" onClick={onClose}>{t('cancel')}</button>
-    <button className={`btn ${variant}`} disabled={busy} onClick={onConfirm} aria-busy={busy}>{confirmLabel||t('delete')}</button>
+    <Button variant="outline" onClick={onClose}>{t('cancel')}</Button>
+    <Button variant={variant} disabled={busy} onClick={onConfirm} aria-busy={busy}>{confirmLabel||t('delete')}</Button>
   </>}><p>{message}</p></Modal>;
 }
 
@@ -109,7 +184,7 @@ export function MenuDialog({label,onClose,children,className=''}:{label:string;o
   return <div className={`modal-layer menu-layer ${className}`}>
     <button type="button" className="modal-backdrop" aria-label={t('close')} tabIndex={-1} onClick={onClose}/>
     <div className="menu-dialog" role="dialog" aria-modal="true" aria-labelledby={labelId} ref={ref} tabIndex={-1}>
-      <div className="menu-head"><strong id={labelId}>{label}</strong><button className="icon-btn" onClick={onClose} aria-label={t('close')}><X size={16}/></button></div>
+      <div className="menu-head"><strong id={labelId}>{label}</strong><IconButton onClick={onClose} aria-label={t('close')}><X size={16} aria-hidden="true"/></IconButton></div>
       <div className="menu-body">{children}</div>
     </div>
   </div>;
@@ -119,15 +194,16 @@ export function MenuDialog({label,onClose,children,className=''}:{label:string;o
 export function BackButton({fallback,label,floating=false,to,onClick}:{fallback:string;label?:string;floating?:boolean;to?:string;onClick?:()=>void}) {
   const navigate = useNavigate(); const location = useLocation(); const {t}=useTranslation();
   const cls = `btn sm outline back-btn ${floating?'floating':''}`;
-  const content = <><ArrowLeft size={15} aria-hidden="true"/><span>{label || t('back')}</span></>;
-  if (onClick) return <button type="button" className={cls} onClick={onClick} title={t('back')}>{content}</button>;
-  if (to) return <Link className={cls} to={to} title={t('back')}>{content}</Link>;
+  const name = label || t('back');
+  const content = <><ArrowLeft className="back-arrow" size={15} aria-hidden="true"/><span>{name}</span></>;
+  if (onClick) return <button type="button" className={cls} onClick={onClick} aria-label={name} title={name}>{content}</button>;
+  if (to) return <Link className={cls} to={to} aria-label={name} title={name}>{content}</Link>;
   const back = () => {
     // React Router sets location.key to "default" only for the first entry in a session.
     if (location.key && location.key !== 'default') navigate(-1);
     else navigate(fallback);
   };
-  return <button type="button" className={cls} onClick={back} title={t('back')}>{content}</button>;
+  return <button type="button" className={cls} onClick={back} aria-label={name} title={name}>{content}</button>;
 }
 
 /** Copy a value with visible confirmation. Used for IDs, links and tokens. */
@@ -147,7 +223,7 @@ export function CopyButton({value,label,compact=false}:{value:string;label?:stri
 export function Skeleton({lines=3,table=false}:{lines?:number;table?:boolean}) {
   return <div className="skeleton" aria-hidden="true">
     {table ? <div className="skeleton-table">{Array.from({length:Math.max(3,lines)},(_,i)=><div className="skeleton-row" key={i}><i/><i/><i/></div>)}</div>
-      : Array.from({length:lines},(_,i)=><div className="skeleton-line" key={i} style={{width:`${90-i*14}%`}}/>)} 
+      : Array.from({length:lines},(_,i)=><div className="skeleton-line" key={i} style={{width:`${Math.max(32,90-i*14)}%`}}/>)}
   </div>;
 }
 export function SkeletonCards({count=4}:{count?:number}) {
@@ -162,8 +238,9 @@ function TabsBase({tabs,active,onChange,children,className}:{tabs:TabDef[];activ
   const buttons = useRef<(HTMLButtonElement|null)[]>([]);
   const move = (e:React.KeyboardEvent<HTMLButtonElement>, idx:number) => {
     let next = idx;
-    if(e.key==='ArrowRight'||e.key==='ArrowDown') next=(idx+1)%tabs.length;
-    else if(e.key==='ArrowLeft'||e.key==='ArrowUp') next=(idx-1+tabs.length)%tabs.length;
+    const rtl = e.currentTarget.closest('[dir]')?.getAttribute('dir') === 'rtl';
+    if(e.key==='ArrowDown'||e.key===(rtl?'ArrowLeft':'ArrowRight')) next=(idx+1)%tabs.length;
+    else if(e.key==='ArrowUp'||e.key===(rtl?'ArrowRight':'ArrowLeft')) next=(idx-1+tabs.length)%tabs.length;
     else if(e.key==='Home') next=0;
     else if(e.key==='End') next=tabs.length-1;
     else return;
@@ -250,3 +327,5 @@ export function VerificationRow({test,value,unit,reference,confidence,onChange,w
     <td>{confidence!==undefined?<Badge tone={unverified?'amber':'green'}>{confidence}% {unverified?`· ${t('unverified')}`:''}</Badge>:'-'}</td>
   </tr>;
 }
+
+export { PageHead as PageHeader, Empty as EmptyState, MetricCard as KpiCard };

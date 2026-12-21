@@ -25,7 +25,7 @@ beforeAll(async () => {
   const store = getStore();
   for (const user of [
     { id: PATIENT, role: "patient", email: "patient@records.test", name: "Record Patient" },
-    { id: LAB, role: "lab_staff", email: "lab@records.test", name: "Lab Technician" },
+    { id: LAB, role: "lab_staff", email: "lab@records.test", name: "Lab Technician", institutionId: "inst_lab" },
     { id: DOCTOR, role: "doctor", email: "doctor@records.test", name: "Dr. Records" },
     { id: ADMIN, role: "admin", email: "admin@records.test", name: "System Admin" },
   ]) {
@@ -36,7 +36,8 @@ beforeAll(async () => {
     dateOfBirth: "1990-01-01", gender: "female", bloodGroup: "O+", allergies: [],
     chronicDiseases: [], emergencyContact: { name: "Kin", relationship: "Sibling", phone: "01099998888" },
   });
-  await store.set("doctors", LAB, { id: LAB, institutionId: "inst_lab", verified: true });
+  await store.set("institutions", "inst_lab", { name: "Records Lab", active: true, verified: true, type: "laboratory" });
+  await store.set("institutions", "inst_main", { name: "Records Hospital", active: true, verified: true, type: "hospital" });
   await store.set("doctors", DOCTOR, { id: DOCTOR, institutionId: "inst_main", verified: true });
   await store.set("consents", "consent_lab", {
     patientId: PATIENT, granteeType: "institution", granteeId: "inst_lab",
@@ -70,8 +71,22 @@ describe("M2 medical ingestion API", () => {
       .expect(201);
 
     expect(res.body.record.type).toBe("lab");
-    expect(res.body.record.status).toBe("abnormal");
-    expect(res.body.record.lifecycle).toBe("accessible");
+    expect(res.body.record.status).toBe("needs_review");
+    expect(res.body.record.lifecycle).toBe("manual_review");
+    expect(await getStore().get("records", res.body.record.id)).toBeNull();
+    const path = "/api/records/" + res.body.record.id;
+    await api.get(path).set(bearer(patientToken)).expect(404);
+    await api.patch(path + "/review").set(bearer(labToken)).send({ values: [] }).expect(400);
+    const review = () => api.patch(path + "/review").set(bearer(labToken)).send({
+      values: res.body.record.data.values, observedAt: "2026-04-15",
+    });
+    const attempts = await Promise.all([review(), review()]);
+    expect(attempts.map(r => r.status).sort()).toEqual([200, 409]);
+    const published = await api.get(path).set(bearer(patientToken)).expect(200);
+    expect(published.body.status).toBe("abnormal");
+    expect(published.body.lifecycle).toBe("accessible");
+    expect(published.body.observedAt).toMatch(/^2026-04-15/);
+    expect(await getStore().get("recordDrafts", res.body.record.id)).toBeNull();
     expect(res.body.record.data.values).toHaveLength(2);
     expect(res.body.record.checksum).toMatch(/^[a-f0-9]{64}$/);
     expect(res.body.upload.encryption).toBe("AES-256-GCM");
@@ -94,7 +109,10 @@ describe("M2 medical ingestion API", () => {
       .expect(201);
     expect(res.body.record.sourceFormat).toBe("pdf");
     expect(res.body.record.data.values.some((v) => v.name === "Hemoglobin")).toBe(true);
-    expect(res.body.record.status).toBe("abnormal");
+    expect(res.body.record.status).toBe("needs_review");
+    const reviewed = await api.patch("/api/records/" + res.body.record.id + "/review")
+      .set(bearer(labToken)).send({ values: res.body.record.data.values }).expect(200);
+    expect(reviewed.body.status).toBe("abnormal");
   });
 
   it("OCRs a scanned PDF with no embedded text layer", async () => {
@@ -104,12 +122,35 @@ describe("M2 medical ingestion API", () => {
       .field("patientId", PATIENT)
       .attach("file", path.join(here, "..", "fixtures", "scanned-lab.pdf"))
       .expect(201);
-    expect(["pdf_ocr", "pdf_scan"]).toContain(res.body.record.sourceFormat);
-    if (res.body.record.sourceFormat === "pdf_ocr") {
-      expect(res.body.record.data.values.some((v) => /hemoglobin/i.test(v.name))).toBe(true);
-    } else {
-      expect(res.body.record.status).toBe("needs_review");
-    }
+    expect(res.body.record.sourceFormat).toBe("pdf_ocr");
+    expect(res.body.record.status).toBe("needs_review");
+    expect(res.body.record.data.values).toMatchObject([
+      { name: "Hemoglobin", value: 14.2, unit: "g/dL" }, { name: "Glucose", value: 92, unit: "mg/dL" },
+    ]);
+  });
+
+  it("keeps the review queue within consent and requires a verified doctor to extract", async () => {
+    await getStore().set("recordDrafts", "unrelated", {
+      patientId: "other", lifecycle: "manual_review", status: "needs_review", createdAt: new Date(),
+    });
+    const pending = await api.get("/api/records/pending").set(bearer(labToken)).expect(200);
+    expect(pending.body.items.every(r => r.patientId === PATIENT)).toBe(true);
+    await api.patch("/api/records/unrelated/review").set(bearer(labToken)).send({ values: [] }).expect(403);
+    await api.post("/api/prescriptions/extract").set(bearer(patientToken)).expect(403);
+    await api.post("/api/prescriptions").set(bearer(patientToken)).expect(403);
+    await api.post("/api/prescriptions/extract").set(bearer(doctorToken))
+      .attach("image", Buffer.from("bad"), "test.png").expect(400);
+    const res = await api.post("/api/prescriptions/extract").set(bearer(doctorToken))
+      .attach("image", path.join(here, "..", "fixtures", "lab-report.pdf")).expect(200);
+    expect(res.body.fields.date).toBe("2026-02-10");
+    expect(res.body.mode).toBe("local");
+    expect(res.body.fieldStatus.date).toBe("detected");
+    expect(res.headers["cache-control"]).toBe("no-store");
+    await api.post("/api/prescriptions/extract").set(bearer(doctorToken))
+      .attach("image", Buffer.from("name,value\nGlucose,95"), {
+        filename: "synthetic.csv", contentType: "text/csv",
+      }).expect(415);
+    expect((await getStore().query("prescriptions")).items).toEqual([]);
   });
 
   it("hides unreviewed records from the patient until staff verifies them", async () => {
@@ -131,10 +172,13 @@ describe("M2 medical ingestion API", () => {
     await api.get(`/api/records/${ingest.body.record.id}`).set(bearer(patientToken)).expect(404);
     await api.get(`/api/records/${ingest.body.record.id}/original`).set(bearer(patientToken)).expect(404);
 
-    const reviewed = await api
-      .patch(`/api/records/${ingest.body.record.id}/review`)
-      .set(bearer(labToken))
-      .send({ values: [{ name: "Hemoglobin", value: 14.2, unit: "g/dL", referenceLow: 13.8, referenceHigh: 17.2 }], note: "Verified manually" })
+    const values = [{ name: "Hemoglobin", value: 14.2, unit: "g/dL", referenceLow: 13.8, referenceHigh: 17.2 }];
+    expect(ingest.body.record.data.fieldStatus.date).toBe("missing");
+    const reviewPath = `/api/records/${ingest.body.record.id}/review`;
+    await api.patch(reviewPath).set(bearer(labToken)).send({ values }).expect(400);
+    expect(await getStore().get("records", ingest.body.record.id)).toBeNull();
+    const reviewed = await api.patch(reviewPath).set(bearer(labToken))
+      .send({ values, observedAt: "2026-04-15", note: "Verified manually" })
       .expect(200);
     expect(reviewed.body.status).toBe("normal");
     expect(reviewed.body.reviewed).toBe(true);
@@ -173,7 +217,7 @@ describe("M2 medical ingestion API", () => {
       .set(bearer(labToken))
       .field("patientId", PATIENT)
       .attach("file", Buffer.from("MZ\x00\x00"), { filename: "virus.exe", contentType: "application/octet-stream" })
-      .expect(400);
+      .expect(415);
     await api
       .post("/api/records/manual")
       .set(bearer(doctorToken))

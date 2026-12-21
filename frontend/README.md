@@ -1,101 +1,49 @@
-# OneMed Frontend
+# OneMed frontend
 
-Complete React 18 + TypeScript PWA for the OneMed platform: every screen described in the project document, across all six roles and the public emergency/QR/NFC pages.
+React and TypeScript browser app for six authenticated portals and the public emergency, NFC, fulfillment and consent QR entry points. Arabic and English share the UI, with right-to-left layout for Arabic.
 
-## Run
+## Develop against the API
 
-```bash
-npm install
-npm run dev      # http://localhost:5173
-npm run build    # tsc --noEmit + vite build
-npm test         # vitest (jsdom)
-npm run preview  # serve the production build on 4173
-```
+Follow [the repository setup](../README.md#main-build-configured-api). From the repository root, `npm run dev:all` starts the configured build on port 5173 or clearly announces and loads the isolated demo on port 5174 when development configuration is missing. Use `npm run dev:demo` to start the new local showcase directly. If a separately configured API is already running, start just the frontend with `npm --prefix frontend run dev`. Its default Vite development proxy forwards `/api` to port 3000.
 
-The dev server proxies `/api` to the backend at `http://localhost:3000`.
-
-## Demo mode (default)
-
-By default the app runs in **demo mode** (`VITE_API_MODE=demo`) with realistic sample data stored in `localStorage` under `onemed.demo.v1`. A "DEMO DATA MODE" label appears in the top bar. All actions (login, consent toggles, prescription upload/confirm, pharmacy selection, chat, lab upload, etc.) really mutate this local store and persist across reloads.
-
-Demo accounts (password field on `/login` is prefilled for the patient):
-
-| Role | Email | Password |
-|------|-------|----------|
-| Patient | mona.patient@example.com | Demo!onemed1 |
-| Doctor | karim.doctor@example.com | Demo!onemedD1 |
-| Lab staff | nadia.lab@example.com | Demo!onemedL1 |
-| Pharmacy | pharmacy.desk@example.com | Demo!onemedP1 |
-| Hospital admin | admin.hospital@example.com | Demo!onemedH1 |
-| Admin | admin@onemed.example | Demo!onemedA1 |
-
-To reset demo data: clear browser localStorage keys beginning with `onemed.` (or use DevTools → Application → Local Storage).
-
-## Connecting the real backend
-
-Create `frontend/.env.local`:
-
-```ini
-VITE_API_MODE=api
-VITE_API_URL=/api
-```
-
-Then start the backend with Firebase credentials (see root README). `src/api/client.ts` implements both modes behind one interface; endpoints that are not yet implemented on the backend fall back to the demo store so the UI remains usable during incremental rollout.
+- Both the main build and showcase use real API routes. The showcase uses isolated demo storage instead of Firebase.
+- The legacy browser-only fixture adapter is reserved for unit tests. The main launcher, API errors, and production builds never switch the browser to those fixtures.
+- `VITE_API_URL` sets the API base path at build time. Use `/api` for a deployment with a same-origin proxy. Never put server secrets in `VITE_` variables; they become browser configuration.
+- MFA-off login and registration are for the loopback local API. The browser reads backend auth capabilities to decide whether verification steps are shown. MFA-enabled deployments retain those steps. See [synthetic account emails](../documentation/PROJECT-MAP.md#local-commands-and-synthetic-demo).
 
 ## Routes
 
-| Path | Screen |
-|------|--------|
-| `/` | Landing page (bilingual, features, CTA) |
-| `/login`, `/register` | Login (+ MFA challenge) and 4-step registration with required emergency contact + OTP |
-| `/emergency/:token` | Public no-login emergency page with privacy-filtered fields and first-aid chatbot |
-| `/nfc/:token` | NFC/QR landing page (two options: patient dashboard / emergency info) |
-| `/f/:token` | 24-hour prescription fulfillment (GPS-sorted pharmacies → WhatsApp deep link) |
-| `/qr/:token` | Patient consent prompt for a doctor's 15-minute connection QR |
-| `/app/patient/*` | Patient dashboard, timeline, analytics, prescriptions, consents, emergency QR config, messages, notifications, settings |
-| `/app/doctor/*` | Doctor dashboard, patient search, record viewer (timeline/allergy banner/summary), extraction review, NFC/QR tools, messages, reports, settings |
-| `/app/lab/*` | Lab upload + verification (confidence highlighting), upload history |
-| `/app/pharmacy/*` | Prescription inbox, 6-step order status, patient chat, GPS/hours |
-| `/app/hospital/*` | Institution overview, staff, API connections, de-identified analytics |
-| `/app/admin/*` | Overview, staff, institutions, pharmacies, hash-chained audit, compliance reports, population health |
+| Path | Area |
+| --- | --- |
+| `/`, `/login`, `/register` | Landing and account entry |
+| `/emergency/:token`, `/nfc/:token` | Patient-approved emergency view and NFC entry |
+| `/f/:token`, `/qr/:token` | Prescription fulfillment entry and clinician consent prompt |
+| `/app/patient/*` | Timeline, analytics, prescriptions, consents, emergency settings, messages and notifications |
+| `/app/doctor/*` | Patient search and charts, records, prescription review, QR tools, messages and reports |
+| `/app/lab/*` | Lab uploads and review |
+| `/app/pharmacy/*` | Orders, communication and profile |
+| `/app/hospital/*` | Institution overview, staff, connections and analytics |
+| `/app/admin/*` | Platform users, institutions, pharmacy approvals, audit and reports |
 
-## Keyboard and quality-of-life controls
+The router gates navigation by role; authorization and patient/institution boundaries are enforced on the server. Keep public capability views separate from authenticated charts.
 
-| Control | What it does |
-|---------|--------------|
-| Back button (top bar, public pages) | Goes back through in-app history; falls back to the current role's home when there is no prior route |
-| `Ctrl`/`Cmd` + `K` | Opens the quick-navigation palette for the current role; type to filter, arrows + Enter to open |
-| `/` | Focuses the global search field |
-| `Esc` | Closes any dialog or the quick-navigation palette |
-| Copy buttons | Copy the emergency QR URL or prescription fulfillment link to the clipboard |
-| DEMO DATA MODE flag | Opens a confirmed reset of all local sample data |
+## Test
 
-Async screens show static layout-shaped skeletons while data loads. Navigation for the rail, palette and search comes from one shared role map (`src/components/nav.tsx`).
+From this directory:
 
-## Landing imagery
-
-The hero and NFC feature tile use a branded CSS visual. Image generation was unavailable in this environment (`Invalid credential`), so no unrelated stock photography is shipped. To use your own licensed photos, add `public/images/landing-hero.png` and `public/images/nfc-wristband.png` and replace the two commented image slots in `src/pages/public.tsx` (`hero-visual` and `accent-cell`).
-
-## Architecture
-
-```
-src/
-  main.tsx            Router + providers + role guards
-  i18n.ts             react-i18next AR/EN resources; setLang() flips RTL
-  types.ts            Domain model (patients, records, prescriptions, etc.)
-  data/demo.ts        Realistic seed data + localStorage persistence
-  api/client.ts       API client: demo/local mode ↔ REST mode (env switch)
-  auth/AuthContext.tsx Session state + login/register/OTP/MFA/logout
-  components/         AppShell (role nav), shared UI (Card/Badge/Modal/Tabs/Toasts)
-  pages/              public.tsx, patient.tsx, doctor.tsx, staff.tsx
-  index.css           Design system (responsive, RTL-aware, print styles, WCAG focus)
+```sh
+npm test
+npm run build
+npx playwright install chromium webkit
+npm run test:e2e
 ```
 
-## Quality notes
+The build runs `tsc --noEmit` before bundling. Browser tests use a freshly seeded local API on port 3000 and built frontend preview on port 4173, with desktop 1440 × 900, iPad and iPhone 13 emulation. See the [physical mobile checklist](../documentation/MOBILE-DEVICE-CHECKLIST.md) for checks still needed on hardware. Emulation is not a physical device or NFC test.
 
-- TypeScript strict mode; `npm run build` type-checks before bundling.
-- Role-based route guards; unauthorized roles redirect to `/app`.
-- All user-facing strings are translated (AR/EN) with RTL layout switching; emergency chatbot uses Arabic/Egyptian-friendly phrasing and cites sources.
-- Medical disclaimers shown with AI output; emergency chatbot always leads with "call 123", never diagnoses, and has a knowledge-gap fallback.
-- PWA manifest included; offline caching of previously loaded records is planned for the next polish milestone.
-- Frontend tests cover demo data integrity, emergency privacy flags, and bilingual dictionary.
+## Code layout
+
+- `src/main.tsx`: Router, providers, protected routes and route-level code splitting.
+- `src/auth/AuthContext.tsx` and `src/api/client.ts`: authentication state and REST requests.
+- `src/i18n.ts`: Arabic/English dictionaries and text direction.
+- `src/pages/`, `src/components/`, `src/index.css`: portal screens, shared shell/components and styles.
+- `src/data/demo.ts`: legacy unit-test fixtures, not production source data.

@@ -5,7 +5,16 @@ import { validate } from "../utils/schema.js";
 import { doctorSchema } from "../schemas/doctor.schema.js";
 import { auditRequest } from "../services/audit.service.js";
 
-const withoutPrivate = ({ licenseNumber, ...rest }) => rest;
+const withoutPrivate = (profile) => Object.fromEntries([
+  "id", "name", "specialty", "yearsOfExperience", "clinicName", "clinicAddress",
+  "city", "location", "bio", "consultationFee", "verified",
+].filter((field) => Object.hasOwn(profile, field)).map((field) => [field, profile[field]]));
+
+function guardDoctorProfile(body) {
+  if (body && ["verified", "active", "departmentId"].some((field) => Object.hasOwn(body, field))) {
+    throw httpError(403, "Only an administrator can change these doctor profile fields");
+  }
+}
 
 export async function getMe(req, res, next) {
   try {
@@ -17,6 +26,7 @@ export async function getMe(req, res, next) {
 
 export async function saveMe(req, res, next) {
   try {
+    guardDoctorProfile(req.body);
     const data = validate(doctorSchema, req.body);
     res.json(await service.saveProfile(req.user.uid, data));
   } catch (err) {
@@ -26,6 +36,7 @@ export async function saveMe(req, res, next) {
 
 export async function updateMe(req, res, next) {
   try {
+    guardDoctorProfile(req.body);
     const data = validate(doctorSchema, req.body, { partial: true });
     if (Object.keys(data).length === 0) throw httpError(400, "nothing to update");
     res.json(await service.updateProfile(req.user.uid, data));
@@ -45,7 +56,7 @@ export async function getAll(req, res, next) {
       verified = req.query.verified === undefined ? undefined : req.query.verified === "true";
     }
 
-    const result = await service.list({ specialty, city, verified, limit, startAfter });
+    const result = await service.list({ specialty, city, verified, limit, startAfter, privileged: isAdmin });
 
     if (!isAdmin) {
       result.doctors = result.doctors.map((doctor) =>
@@ -60,11 +71,9 @@ export async function getAll(req, res, next) {
 
 export async function getOne(req, res, next) {
   try {
-    const doctor = await service.getOne(req.params.id);
     const isOwner = req.user.uid === req.params.id;
     const isAdmin = req.user.role === "admin";
-
-    if (!doctor.verified && !isAdmin && !isOwner) throw httpError(404, "Doctor not found");
+    const doctor = await service.getOne(req.params.id, { privileged: isAdmin || isOwner });
 
     res.json(isAdmin || isOwner ? doctor : withoutPrivate(doctor));
   } catch (err) {

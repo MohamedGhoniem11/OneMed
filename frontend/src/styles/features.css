@@ -1,0 +1,79 @@
+.chat-log { max-height:360px; overflow:auto; display:flex; flex-direction:column; gap:var(--space-2); padding-block:var(--space-2); padding-inline:0; }
+.msg { max-width:82%; padding-block:var(--space-2); padding-inline:var(--space-3); border-radius:12px; background:var(--soft); }
+.msg.me { align-self:flex-end; background:var(--navy); color:#fff; }
+
+/* Emergency public page: one strong hierarchy, compact clinical sections. */
+.public-top { gap:var(--space-2); min-height:56px; }
+.public-top-note { font-size:11px; font-weight:600; opacity:.9; }
+.public-top .back-btn { background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.4); color:#fff; }
+.public-top .back-btn:hover, .public-lang:hover { background:rgba(255,255,255,.22); }
+.public-lang { background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.4); color:#fff; }
+.emergency-wrap { max-width:640px; }
+.emergency-hero { display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap;
+  padding-block:var(--space-4) var(--space-3); border-bottom:1px solid var(--line); }
+.emergency-avatar { width:56px; height:56px; font-size:18px; background:var(--soft); flex:0 0 auto; }
+.emergency-identity { flex:1; min-width:140px; }
+.emergency-identity h1 { font-size:clamp(24px,4vw,32px); }
+.emergency-identity p { color:var(--muted); font-size:12px; margin-block-start:var(--space-1); }
+.blood-badge { display:flex; align-items:center; gap:var(--space-2); flex:0 0 auto;
+  padding:var(--space-2) var(--space-3); border:1px solid #f6cccc; border-radius:12px; background:#fff1f1; color:#9d2b2b; }
+.blood-badge svg { flex:0 0 auto; }
+.blood-label { font-size:11px; font-weight:700; letter-spacing:.04em; }
+.blood-badge strong { font-size:34px; line-height:1; font-variant-numeric:tabular-nums; }
+.emergency-call { flex:0 0 auto; margin-inline-start:auto; }
+.emergency-section { padding-block:var(--space-3); border-bottom:1px solid var(--line); }
+.emergency-section h2 { font-size:14px; margin-block-end:var(--space-2); }
+.emergency-section.critical h2 { color:var(--red); }
+.emergency-alert { display:flex; align-items:flex-start; gap:var(--space-2); padding:var(--space-3);
+  border:1px solid #f6cccc; border-radius:10px; background:#fff1f1; color:#9d2b2b; font-size:15px; }
+.emergency-alert svg { flex:0 0 auto; }
+.emergency-list { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:var(--space-2); }
+.emergency-list li { background:#fff; border:1px solid var(--line); border-radius:8px; padding:var(--space-1) var(--space-2); font-size:13px; }
+.emergency-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);
+  padding-block:var(--space-2); border-bottom:1px solid var(--line); }
+.emergency-row:last-child { border-bottom:0; }
+.emergency-row > div { display:flex; flex-direction:column; }
+.emergency-row .muted { font-size:12px; }
+.emergency-state { display:flex; flex-direction:column; align-items:center; text-align:center; gap:var(--space-2); padding-block:var(--space-7); }
+.emergency-state h2 { font-size:18px; }
+.emergency-state p { color:var(--muted); max-width:46ch; }
+.emergency-state .state-caption { font-size:12px; }
+.emergency-state .skeleton { width:min(100%,420px); }
+.chat-modal { width:min(640px,100%); height:min(80vh,760px); display:flex; flex-direction:column; overflow:hidden; }
+.chat-modal .modal-body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; }
+.chat-modal .modal-foot { padding:var(--space-2) var(--space-3); }
+.chat-chips { display:flex; flex-wrap:wrap; gap:var(--space-1); margin-block-end:var(--space-2); }
+.chat-chips .chip { margin:0; }
+.chat-hint { text-align:center; }
+.chat-log { flex:1; min-height:120px; max-height:none; }
+.chat-sources { font-size:11px; margin-block-start:var(--space-2); opacity:.75; }
+.chat-report { margin-block-start:var(--space-2); }
+.chat-compose { width:100%; display:flex; flex-direction:column; gap:var(--space-2); }
+.chat-quick { display:flex; gap:var(--space-1); flex-wrap:wrap; }
+.chat-input-row { display:flex; gap:var(--space-2); }
+.chat-input-row .input { flex:1; }
+
+/* Doctor prescription reading and review. */
+.doctor-rx .rx-actions { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; }
+.doctor-rx .rx-stack { display:grid; gap:var(--space-3); min-width:0; }
+.doctor-rx .rx-rows { border:0; padding:0; margin:0; min-width:0; }
+.doctor-rx .rx-row { min-width:0; margin:0; border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--space-3); }
+.doctor-rx .rx-row legend { font-weight:700; padding-inline:var(--space-1); }
+.doctor-rx .rx-card { min-width:0; overflow-wrap:anywhere; }
+.doctor-rx .rx-card p { margin-block:0; }
+.doctor-rx .rx-card ul { padding-inline-start:var(--space-4); margin-block:0; }
+.doctor-rx .rx-source { max-block-size:420px; overflow:auto; }
+.doctor-rx .rx-source img { display:block; width:100%; max-width:none; transform-origin:center; }
+.doctor-rx .rx-source img[data-zoom="50"] { width:50%; }
+.doctor-rx .rx-source img[data-zoom="150"] { width:150%; }
+.doctor-rx .rx-source img[data-zoom="200"] { width:200%; }
+.doctor-rx .rx-source img[data-zoom="250"] { width:250%; }
+.doctor-rx .rx-source img[data-rotation="90"] { transform:rotate(90deg); }
+.doctor-rx .rx-source img[data-rotation="180"] { transform:rotate(180deg); }
+.doctor-rx .rx-source img[data-rotation="270"] { transform:rotate(270deg); }
+.doctor-rx .rx-extracted-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+/* Do not download an Arabic font for the alternate-language choice alone.
+   Actual Arabic pages still use Plex Arabic for their content. */
+html[dir="ltr"] .public-locale [lang="ar"],
+.medical-id-page[dir="ltr"] .medical-id-page__language[lang="ar"] { font-family:system-ui,sans-serif; }

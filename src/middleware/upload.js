@@ -22,7 +22,7 @@ export const upload = multer({
     const name = String(file.originalname || "");
     const allowed = IMAGE.test(file.mimetype) || OTHER_MIME.test(file.mimetype) || EXTENSIONS.test(name);
     if (!allowed) {
-      return cb(httpError(400, "Unsupported file type. Use PDF, image, CSV, JSON/FHIR, DICOM or text."));
+      return cb(httpError(415, "Unsupported file type. Use PDF, image, CSV, JSON/FHIR, DICOM or text."));
     }
     cb(null, true);
   },

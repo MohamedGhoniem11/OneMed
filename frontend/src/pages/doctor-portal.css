@@ -1,0 +1,65 @@
+.doctor-portal-page { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); }
+.doctor-portal-page > .page-head { margin-block-end:0; }
+.doctor-portal-columns { align-items:start; }
+.doctor-portal-side { display:grid; align-content:start; gap:var(--space-3); min-inline-size:0; }
+.doctor-tool-row,.doctor-route-actions {
+  display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2);
+}
+.doctor-tool-row { align-items:end; }
+.doctor-route-search { display:grid; flex:1 1 15rem; min-inline-size:0; max-inline-size:29rem;
+  gap:var(--space-1); font-weight:var(--weight-medium); font-size:var(--text-label); }
+.doctor-assistant-entry { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:var(--space-2); margin-block-start:var(--space-2); }
+.doctor-assistant-entry .field { margin:0; }
+.doctor-roster-controls { padding:var(--space-3); border-block-end:1px solid var(--line); }
+.doctor-roster-controls .doctor-route-search { max-inline-size:none; }
+.doctor-row-context,.doctor-route-note { color:var(--muted); font-size:var(--text-sm); margin:0; overflow-wrap:anywhere; }
+.doctor-roster-table td:last-child .btn { white-space:nowrap; }
+.doctor-allergy-label { font-weight:var(--weight-medium); }
+.doctor-vital-list { margin-block:var(--space-2) 0; }
+.doctor-vital-list dd { margin:0; overflow-wrap:anywhere; }
+.doctor-vital-source { display:grid; margin-block-start:var(--space-1); color:var(--muted); font-size:var(--text-sm); }
+.doctor-overview-metrics .stat-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.doctor-minor-record { min-inline-size:0; padding-block:var(--space-2); border-block-end:1px solid var(--line); }
+.doctor-minor-record:last-child { border-block-end:0; }
+.doctor-chart-head { align-items:center; }
+.doctor-chart-head > div:first-child { min-inline-size:0; }
+.doctor-chart-head .identity-strip { flex-wrap:wrap; }
+.doctor-chart-card .card-head { align-items:flex-start; }
+.doctor-chart-card .tabs { margin:0; border:0; }
+.doctor-route-record-filters { padding:var(--space-2) var(--space-3) 0; border-block-end:1px solid var(--line); }
+.doctor-chart-fact,.doctor-lab-summary { font-size:var(--text-sm); margin-block:var(--space-1); }
+.doctor-chart-fact[data-outside] strong { color:var(--chart-out-of-range); }
+.doctor-chart-foot { text-align:center; padding-block-start:var(--space-2); }
+.doctor-chart-contact,.doctor-chart-archived { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-2); }
+.doctor-chart-archived { border-block-end:1px solid var(--line); padding-block:var(--space-2); }
+.doctor-route-report-preview {
+  margin:0; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--surface-muted);
+  padding:var(--space-3); white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--text-sm);
+  max-block-size:20rem; overflow:auto;
+}
+.doctor-route-report .doctor-route-actions { margin-block-start:var(--space-3); }
+.doctor-route-identity { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--space-2) var(--space-3); margin:0; max-inline-size:42rem; }
+.doctor-route-identity dt { color:var(--muted); margin:0; }
+.doctor-route-identity dd { margin:0; min-inline-size:0; overflow-wrap:anywhere; }
+.doctor-scanner-callout { display:grid; justify-items:start; gap:var(--space-2); }
+.doctor-scanner-callout p { margin:0; }
+.doctor-scanner-callout > svg { color:var(--teal); }
+.doctor-qr-preview { display:grid; gap:var(--space-2); justify-items:start; margin-block-start:var(--space-3); min-inline-size:0; overflow-wrap:anywhere; }
+.doctor-qr-preview img { inline-size:min(13rem,100%); block-size:auto; }
+.doctor-qr-preview code { color:var(--muted); }
+.doctor-rx .page-head .rx-actions { gap:var(--space-2); }
+@media(max-width:760px) {
+  .doctor-route-search { flex-basis:100%; max-inline-size:none; }
+  .doctor-roster-table .btn,.doctor-route-report .doctor-route-actions .btn { min-block-size:var(--control-size); }
+  .doctor-chart-card .tabs .tab,.doctor-rx > .tabs .tab {
+    padding-inline:var(--space-2); font-size:var(--text-sm); min-block-size:var(--control-size);
+  }
+  .doctor-rx .page-head .rx-actions > .btn { min-block-size:var(--control-size); }
+  .doctor-route-identity { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+}
+@media(max-width:540px) {
+  .doctor-route-record-filters .tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .doctor-route-record-filters .tabs .tab { text-align:center; white-space:normal; }
+  .doctor-rx > .tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .doctor-rx > .tabs .tab { padding-inline:var(--space-1); text-align:center; overflow-wrap:anywhere; min-block-size:var(--control-size); }
+}

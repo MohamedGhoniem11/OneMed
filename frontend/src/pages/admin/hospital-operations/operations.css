@@ -1,0 +1,35 @@
+.hospital-op { display:grid; gap:var(--space-4); }
+.hospital-op .admin-panel { min-inline-size:0; }
+.hospital-op .admin-panel > h2 { margin-block-end:var(--space-2); }
+.hospital-op .admin-panel > .btn { margin-block-start:var(--space-2); }
+.hospital-op-rows { list-style:none; display:grid; gap:var(--space-2); margin:var(--space-2) 0; padding:0; }
+.hospital-op-rows > li {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:var(--space-2);
+  padding:var(--space-2) var(--space-3); border:1px solid var(--line); border-radius:var(--radius-sm);
+  overflow-wrap:anywhere;
+}
+.hospital-op-row-actions, .hospital-op-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); }
+.hospital-op-data { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:var(--space-2); margin:0; }
+.hospital-op-data dt { font-size:13px; color:var(--muted); }
+.hospital-op-data dd { margin:0; overflow-wrap:anywhere; }
+.hospital-op-form { display:grid; gap:var(--space-2); }
+.hospital-op-form > .field { margin:0; }
+.hospital-op-loading p { margin-block-end:var(--space-2); }
+.hospital-op .field input, .hospital-op .field select { min-block-size:44px; }
+.hospital-op-field-status { min-width:0; }
+.hospital-op-profile-data { margin-block:var(--space-3) 0; }
+.hospital-op-public-details { grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr)); }
+.hospital-op-readonly { background:var(--surface-muted); }
+.hospital-op-remove { color:var(--status-danger); }
+.hospital-op-remove:hover:not(:disabled) { background:var(--status-danger-soft); border-color:var(--status-danger); }
+.hospital-op-data dd strong { color:var(--ink); }
+@media (max-width:650px) {
+  .hospital-op-rows > li { grid-template-columns:minmax(0,1fr); padding-inline:var(--space-2); }
+  .hospital-op-data { grid-template-columns:minmax(0,1fr); }
+  .hospital-op-profile-data, .hospital-op-audit-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .hospital-op-audit-row > div:first-child,
+  .hospital-op-public-details > div:nth-last-child(-n+2) { grid-column:1/-1; }
+}
+@media (max-width:350px) {
+  .hospital-op-profile-data, .hospital-op-audit-row { grid-template-columns:minmax(0,1fr); }
+}

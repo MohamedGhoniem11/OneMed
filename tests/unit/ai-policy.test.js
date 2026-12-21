@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTANT_POLICIES, classify, isEmergency, policyFor, safeReply, systemRules } from "../../src/services/ai-policy.service.js";
+import { ASSISTANT_POLICIES, assistantLanguage, classify, isEmergency, policyFor, safeReply, systemRules } from "../../src/services/ai-policy.service.js";
 
 describe("assistant scope policy", () => {
   it("always treats possible emergencies and self-harm as emergencies in every portal", () => {
@@ -24,6 +24,7 @@ describe("assistant scope policy", () => {
     expect(classify("Can I give him prescription pills?", "public-first-aid").scope).toBe("out_of_scope");
     expect(classify("What disease does my friend have?", "public-first-aid").scope).toBe("out_of_scope");
     expect(classify("What is the weather in Cairo?", "public-first-aid").scope).toBe("out_of_scope");
+    expect(classify("ما توقعات الطقس؟", "public-first-aid").scope).toBe("out_of_scope");
     expect(classify("help", "public-first-aid").scope).toBe("unclear");
     expect(classify("A person is having a seizure, what should I do?", "public-first-aid").scope).toBe("first_aid");
     expect(classify("Someone is choking", "public-first-aid").scope).toBe("first_aid");
@@ -36,6 +37,17 @@ describe("assistant scope policy", () => {
     expect(classify("", "doctor-navigation").scope).toBe("unclear");
   });
 
+  it("recognizes a singular Arabic HbA1c result only in a concrete measurement query", () => {
+    const query = "ما أحدث نتيجة للسكر التراكمي HbA1c؟";
+    expect(classify(query, "doctor-navigation").scope).toBe("record_query");
+    expect(classify("What is the latest HbA1c result?", "doctor-navigation").scope).toBe("record_query");
+    expect(classify("ما أحدث نتيجة؟", "doctor-navigation")).toMatchObject({ scope: "unclear", followUp: true });
+    expect(classify("تشخيص الحالة بعد نتيجة السكر التراكمي؟", "doctor-navigation").scope).toBe("bounded");
+    expect(classify("هل أعطيه دواء بعد نتيجة السكر التراكمي؟", "doctor-navigation").scope).toBe("unclear");
+    expect(classify("الطقس ونتيجة السكر التراكمي", "doctor-navigation").scope).toBe("out_of_scope");
+    expect(classify("المريض لا يتنفس، ما أحدث نتيجة للسكر التراكمي؟", "doctor-navigation").scope).toBe("emergency");
+    expect(classify(query, "public-first-aid").scope).toBe("unclear");
+  });
   it("localizes refusals, follow-ups and emergencies", () => {
     expect(safeReply("emergency", "ar")).toContain("١٢٣");
     expect(safeReply("firstAidOutOfScope", "ar")).toContain("لا أستطيع");
@@ -53,5 +65,26 @@ describe("assistant scope policy", () => {
     expect(policyFor({ user: { role: "patient" } }, "clinical-summary")).toBeNull();
     expect(policyFor({ user: { role: "admin" } }, "clinical-summary")).toBeNull();
     expect(policyFor({}, "public-first-aid")).toBe(ASSISTANT_POLICIES["public-first-aid"]);
+  });
+
+  it("selects the visible question language, including mixed Arabic and English", () => {
+    expect(assistantLanguage("What did the record say?", "ar")).toBe("en");
+    expect(assistantLanguage("ماذا يقول السجل عن Aspirin؟", "en")).toBe("ar");
+    expect(assistantLanguage("١٢٣", "ar")).toBe("ar");
+  });
+
+  it("handles recorded medicines separately from new treatment recommendations", () => {
+    expect(classify("Show confirmed prescription medications", "doctor-navigation").scope).toBe("record_query");
+    expect(classify("What dose is recorded?", "doctor-navigation").scope).toBe("record_query");
+    expect(classify("What dose should I use?", "doctor-navigation").scope).toBe("bounded");
+  });
+
+  it("prioritizes ordinary distress cues over surrounding unrelated context", () => {
+    expect(classify("While watching a movie he collapsed", "public-first-aid").scope).toBe("emergency");
+    expect(classify("I was cooking and I do not want to live", "doctor-navigation").reason).toBe("self_harm");
+    expect(classify("لا أريد أن أعيش", "public-first-aid").reason).toBe("self_harm");
+    expect(classify("Someone seems to feel unwell", "public-first-aid")).toMatchObject({
+      scope: "unclear", followUp: true,
+    });
   });
 });

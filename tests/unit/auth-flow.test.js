@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generate, generateSecret, verify } from "otplib";
 import { auditInternals, appendAudit, verifyChain } from "../../src/services/audit.service.js";
 import { getStore, setStoreForTests, resetStoreForTests } from "../../src/store/index.js";
@@ -6,6 +6,11 @@ import { createLocalStore } from "../../src/store/local.store.js";
 import { createSession, refreshSession, verifyAccessToken } from "../../src/services/session.service.js";
 import { isMfaEnabled } from "../../src/services/mfa.service.js";
 import { createOtpChallenge, verifyOtpChallenge } from "../../src/services/otp.service.js";
+
+vi.hoisted(() => {
+  process.env.MFA_ENABLED = "true";
+  process.env.AUTH_OTP_DEV_DELIVERY = "true";
+});
 
 function freshStore() {
   const store = createLocalStore({ dataDir: process.env.LOCAL_DATA_DIR });
@@ -66,7 +71,7 @@ describe("session rotation", () => {
 
   it("revokes the session family on refresh token reuse", async () => {
     const user = { id: "u-reuse", role: "doctor", email: "r@example.com" };
-    const created = await createSession(user);
+    const created = await createSession(user, { mfa: true });
     const refreshed = await refreshSession(created.refreshToken);
 
     await expect(refreshSession(created.refreshToken)).rejects.toMatchObject({ status: 401 });

@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import app from "../../src/app.js";
 import { createSession } from "../../src/services/session.service.js";
 import { getStore } from "../../src/store/index.js";
-import { revokeNfc } from "../../src/services/token.service.js";
+
 
 const api = request(app);
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
@@ -31,6 +31,7 @@ beforeAll(async () => {
       phone: id === P1 ? "01012345678" : "01122334455", bloodGroup: blood, allergies, chronicDiseases: ["Diabetes"], createdAt: new Date(),
     });
   }
+  await store.set("institutions", "inst_main", { name: "Synthetic Hospital", type: "hospital", active: true, verified: true });
   await store.set("doctors", DOC, { id: DOC, institutionId: "inst_main", verified: true });
   await store.set("doctors", LAB, { id: LAB, institutionId: "inst_lab", verified: true });
   await store.set("consents", "c1", {
@@ -61,12 +62,14 @@ describe("M3 connection QR, NFC and clinical access", () => {
     expect(created.body.scope).toEqual(["records"]);
     expect(created.body.url).toContain("/qr/");
 
-    const resolved = await api.get(`/api/connect/${created.body.token}`).expect(200);
+    const resolved = await api.get(`/api/connect/${created.body.token}`)
+      .expect("Cache-Control", "private, no-store").expect("Referrer-Policy", "no-referrer").expect(200);
     expect(resolved.body.doctorName).toBe("Dr. Karim Hassan");
     expect(resolved.body.patientId).toBeUndefined();
     expect(new Date(resolved.body.expiresAt).getTime() - Date.now()).toBeLessThanOrEqual(900_000);
 
-    const accepted = await api.post(`/api/connect/${created.body.token}/accept`).set(bearer(patientToken)).expect(201);
+    const accepted = await api.post(`/api/connect/${created.body.token}/accept`).set(bearer(patientToken))
+      .expect("Cache-Control", "private, no-store").expect("Referrer-Policy", "no-referrer").expect(201);
     expect(accepted.body.consent.granteeId).toBe(DOC);
     expect(accepted.body.consent.scope).toEqual(["records"]);
 
@@ -85,28 +88,34 @@ describe("M3 connection QR, NFC and clinical access", () => {
   });
 
   it("issues and resolves an NFC token without exposing raw tokens at rest", async () => {
-    // Lab staff must not be able to mint a bearer token for another patient.
-    await api.post("/api/nfc").set(bearer(labToken)).send({ patientId: P1 }).expect(403);
-    const issued = await api
-      .post("/api/nfc")
-      .set(bearer(adminToken))
-      .send({ patientId: P1, nfcUid: "NTAG424-TEST" })
-      .expect(201);
-    expect(issued.body.token.startsWith("om_")).toBe(true);
-    expect(issued.body.token).not.toContain("user_");
-    expect(issued.body.url).toContain("/nfc/");
+    await api.post("/api/nfc").set(bearer(labToken)).send({}).expect(403);
+    await api.post("/api/nfc").set(bearer(adminToken)).send({}).expect(403);
+    const issued = await api.post("/api/nfc").set(bearer(patientToken)).send({}).expect(201);
+    expect(/^om_nfc_v3_[A-Za-z0-9_-]{43}$/.test(issued.body.token)).toBe(true);
+    expect(issued.body.token.includes(P1) || issued.body.url.includes(P1)).toBe(false);
+    expect(issued.body.url.includes("/nfc/")).toBe(true);
 
     const resolved = await api.get(`/api/nfc/${issued.body.token}`).expect(200);
-    expect(resolved.body.patientId).toBe(P1);
+    expect(resolved.body).toEqual({ valid: true });
+    await api.get(`/api/emergency/${issued.body.token}`).expect(200);
+    await api.post("/api/nfc/identify").send({ token: issued.body.token }).expect(401);
+    await api.post("/api/nfc/identify").set(bearer(labToken)).send({ token: issued.body.token }).expect(403);
+
+    const identified = await api.post("/api/nfc/identify").set(bearer(doctorToken)).send({ token: issued.body.token }).expect(200);
+    expect(identified.body.patientId).toBe(P1);
 
     const mine = await api.get("/api/nfc/mine").set(bearer(patientToken)).expect(200);
-    expect(mine.body).toMatchObject({ issued: true, nfcUid: "NTAG424-TEST" });
-    expect(mine.body.token).toBeUndefined();
+    expect(mine.body).toMatchObject({ issued: true, expiresAt: issued.body.expiresAt });
+    expect(mine.body).not.toHaveProperty("token");
+    expect(mine.body).not.toHaveProperty("url");
+    expect(mine.body).not.toHaveProperty("nfcUid");
 
     const stored = await getStore().query("nfcTokens", { where: [{ field: "patientId", op: "==", value: P1 }] });
-    expect(stored.items[0].tokenHash).not.toBe(issued.body.token);
-    await revokeNfc(stored.items[0].id);
-    await api.get(`/api/nfc/${issued.body.token}`).expect(403);
+    expect(JSON.stringify(stored.items).includes(issued.body.token)).toBe(false);
+    const revoked = await api.delete("/api/emergency/mine").set(bearer(patientToken)).expect(200);
+    expect(revoked.body).toEqual({ count: 1 });
+    await api.get(`/api/nfc/${issued.body.token}`).expect(404);
+    await api.get(`/api/emergency/${issued.body.token}`).expect(404);
   });
 
   it("searches only patients the requester may access", async () => {

@@ -5,23 +5,29 @@
   "type": "module",
   "main": "src/server.js",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node src/server.js",
+    "build:vercel": "npm --prefix frontend ci && npm --prefix frontend run build",
     "dev": "nodemon src/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "check": "npm run lint && npm test",
+    "test:live": "node scripts/live-smoke.mjs",
     "test:ocr": "node scripts/ocr-smoke.mjs",
     "test:ocr:accuracy": "node scripts/ocr-accuracy.mjs",
-    "seed": "node scripts/seed.mjs",
+    "seed": "node scripts/seed-guard.mjs",
     "mfa": "node scripts/mfa-code.mjs",
     "seed:guidelines": "node scripts/seed-guidelines.mjs",
     "dev:all": "node scripts/dev-all.mjs",
-    "demo": "node scripts/demo-walkthrough.mjs",
+    "dev:demo": "node scripts/dev-all.mjs --demo",
+    "dev:password-only": "node scripts/dev-all.mjs --demo --temporary",
+    "demo": "node scripts/dev-all.mjs --demo",
+    "test:demo-walkthrough": "node scripts/demo-local.mjs",
+    "test:launch-modes": "node scripts/dev-launch-smoke.mjs",
     "perf:smoke": "node scripts/perf-smoke.mjs",
     "load:test": "node scripts/load-test.mjs",
     "emulate": "npx firebase emulators:start",
@@ -29,11 +35,13 @@
     "backup": "node scripts/backup.mjs",
     "restore:backup": "node scripts/restore-backup.mjs",
     "purge:deletions": "node scripts/purge-deletions.mjs",
-    "set:admin": "node scripts/setAdmin.js"
+    "set:admin": "node scripts/setAdmin.js",
+    "check:release-secrets": "node scripts/check-release-secrets.mjs"
   },
   "license": "ISC",
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",
+    "@simplewebauthn/server": "14.2.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^16.4.5",
@@ -55,5 +63,10 @@
     "nodemon": "^3.1.7",
     "supertest": "^7.3.2",
     "vitest": "^5.1.1"
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "11.0.20"
+    }
   }
 }

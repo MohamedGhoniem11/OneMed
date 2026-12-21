@@ -1,0 +1,54 @@
+/* Extend the existing application tokens without changing non-admin layouts. */
+.admin-page { display: grid; gap: 1.15rem; min-inline-size: 0; }
+.admin-page-heading { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: .8rem 1.4rem; }
+.admin-page-heading h1 { margin: 0; }
+.admin-page-heading p { margin: .3rem 0 0; max-inline-size: 66ch; }
+.admin-page :is(section, article, figure), .admin-page :is(input, select) { min-inline-size: 0; }
+.admin-panel { background: var(--card, #fff); border: 1px solid var(--line, #d9e2ea); border-radius: 14px; padding: 1rem; min-inline-size: 0; }
+.admin-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; min-inline-size: 0; }
+.admin-toolbar > * { max-inline-size: 100%; }
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; min-inline-size: 0; }
+.admin-card-list { display: grid; gap: .65rem; min-inline-size: 0; }
+.admin-problem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .65rem .85rem; border: 1px solid var(--status-caution-line); background: var(--status-caution-soft); color: var(--status-caution); border-radius: var(--radius-sm); }
+.admin-problem p { margin: 0; overflow-wrap: anywhere; }
+.admin-dialog { border: 1px solid var(--line, #d9e2ea); border-radius: 16px; padding: clamp(.85rem, 2vw, 1.5rem); color: var(--ink, #10243a); background: var(--card, #fff); inline-size: min(36rem, calc(100% - 2rem)); max-block-size: calc(100dvh - 3rem); overflow: auto; overscroll-behavior: contain; }
+.admin-dialog::backdrop { background: rgb(15 30 50 / .55); }
+.admin-dialog-heading { display: flex; align-items: start; justify-content: space-between; gap: .75rem; margin-block-end: .8rem; }
+.admin-dialog-heading h2 { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.admin-dialog-heading .icon-btn { flex: none; }
+.admin-dialog-body { min-inline-size: 0; overflow-wrap: anywhere; }
+.admin-dialog-footer { display:flex; justify-content:flex-end; gap:var(--space-2); flex-wrap:wrap; margin-block-start:var(--space-3); }
+.admin-dialog-actions { justify-content: flex-end; margin-block-start: .8rem; }
+.admin-credential-display { inline-size: 100%; min-inline-size: 0; text-overflow: ellipsis; }
+@media (max-width: 760px), (max-width: 950px) and (max-height: 500px) {
+  .admin-page--sheet-dialogs .admin-dialog[open] {
+    position:fixed; inset-block:auto 0; inset-inline:0; margin:0;
+    border-radius:var(--radius-overlay) var(--radius-overlay) 0 0;
+    inline-size:100%; max-inline-size:100%; max-block-size:calc(100dvh - max(var(--space-3), env(safe-area-inset-top)));
+    box-sizing:border-box; border-width:1px 0 0; padding:0 0 env(safe-area-inset-bottom);
+    display:grid; grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden;
+    box-shadow:var(--shadow-overlay);
+  }
+  .admin-page--sheet-dialogs .admin-dialog :is(.admin-dialog-heading,.admin-dialog-body,.admin-dialog-footer) {
+    padding-left:max(var(--space-3), env(safe-area-inset-left));
+    padding-right:max(var(--space-3), env(safe-area-inset-right));
+  }
+  .admin-page--sheet-dialogs .admin-dialog-heading {
+    align-items:center; margin:0; padding-block:var(--space-2);
+    border-block-end:1px solid var(--line);
+  }
+  .admin-page--sheet-dialogs .admin-dialog-body {
+    min-block-size:0; overflow-y:auto; overscroll-behavior:contain;
+    padding-block:var(--space-3); scroll-padding-block:var(--space-2);
+  }
+  .admin-page--sheet-dialogs .admin-dialog-footer {
+    margin:0; padding-block:var(--space-2); border-block-start:1px solid var(--line);
+  }
+  .admin-page--sheet-dialogs .admin-dialog::backdrop { background:var(--scrim); }
+}
+@media (max-width: 540px) {
+  .admin-page { gap: .8rem; }
+  .admin-page-heading { align-items: flex-start; }
+  .admin-dialog { inline-size: calc(100% - 1rem); max-block-size: calc(100dvh - 1rem); }
+  .admin-dialog-actions > .btn { flex: 1 1 auto; }
+}

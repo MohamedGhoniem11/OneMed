@@ -1,24 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import {
-  AlertTriangle, ArrowRight, Bot, CheckCircle2, Droplet, Languages, MapPin, MessageCircle,
-  Phone, Pill, Plus, QrCode, Radio, Send, Smartphone, Stethoscope, Store as StoreIcon,
-  HeartPulse as HeartPulseIcon,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { BilingualNameFields, nameErrors } from '../components/BilingualNameFields';
+import { normalizeFullName } from '../../../shared/person-names.js';
 import { useAuth } from '../auth/AuthContext';
+import { clearPasskeyEnrollmentNotice, hasPasskeyEnrollmentNotice } from '../auth/passkey-notice';
 import * as api from '../api/client';
-import { setLang } from '../i18n';
-import type { ChatTurn, Patient, Pharmacy, Prescription, Role } from '../types';
-import {
-  BackButton, Badge, Card, Empty, Field, Modal, PageHead, Skeleton, useToast,
-} from '../components/ui';
-
-/** Directional glyph that mirrors when the document switches to RTL ([dir=rtl]). */
-function MirroredIcon({ children }: { children: React.ReactNode }) {
-  const { i18n } = useTranslation();
-  return <span aria-hidden="true" style={{ display:'inline-block', transform: i18n.language === 'ar' ? 'scaleX(-1)' : undefined }}>{children}</span>;
-}
+import type { Role } from '../types';
+import { Badge, Field, useToast } from '../components/ui';
+import { AuthFrame } from './public-ui/PublicFrame';
+import { pinDigits, usePinCopy } from '../auth/pin-copy';
+import { usePublicCopy } from './public-ui/copy';
+export { Landing } from './public-ui/Landing';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^01[0125]\d{8}$/;
@@ -26,82 +20,21 @@ const STEPS = ['profile', 'emergencyContact', 'roleDetails', 'confirm'];
 const ROLE_OPTIONS: { id: Role; key: string; invite?: boolean }[] = [
   { id:'patient', key:'patient' },
   { id:'doctor', key:'doctor' },
-  { id:'lab_staff', key:'labStaff' },
-  { id:'pharmacy', key:'pharmacy' },
+  { id:'lab_staff', key:'labStaff', invite:true },
+  { id:'pharmacy', key:'pharmacy', invite:true },
   { id:'hospital_admin', key:'hospitalAdmin', invite:true },
   { id:'admin', key:'admin', invite:true },
 ];
 const roleLabel = (key: string, t: (k: string) => string, invite?: boolean) =>
   `${t(key)}${invite ? ` · ${t('byInvitation')}` : ''}`;
 
-export function Landing() {
-  const { t, i18n } = useTranslation(); const navigate = useNavigate();
-  const { session } = useAuth();
-  return <div className="public-shell">
-    <header className="landing-nav">
-      <span className="brand-mark" style={{background:'var(--navy)',color:'#fff'}}><Plus size={18} strokeWidth={3} aria-hidden="true"/></span>
-      <strong style={{fontSize:20,color:'var(--navy)'}} translate="no">OneMed</strong>
-      <nav><a href="#features">{t('features')}</a><a href="#solutions">{t('solutions')}</a><a href="#how-it-works">{t('howItWorks')}</a></nav>
-      <div style={{flex:1}}/>
-      <button className="btn sm outline" onClick={()=>setLang(i18n.language==='en'?'ar':'en')}><Languages size={14}/> {t(i18n.language==='en'?'arabic':'english')}</button>
-      {session ? <button className="btn primary" onClick={()=>navigate(api.routeForRole(session.user.role))}>{t('dashboard')}</button> : <><Link className="btn sm outline" to="/login">{t('login')}</Link><Link className="btn sm primary" to="/register">{t('signup')}</Link></>}
-    </header>
-
-    <section className="landing-hero">
-      <div className="landing-inner">
-        <div className="hero-copy">
-          <h1>{t('unifiedPlatform')}</h1>
-          <p>{t('unifiedDesc')}</p>
-          <div className="hero-actions">
-            <Link className="btn primary" to="/register">{t('signup')} <MirroredIcon><ArrowRight size={16}/></MirroredIcon></Link>
-            <Link className="btn ghost-light" to="/login">{t('login')}</Link>
-          </div>
-        </div>
-        {/* Image slot: replace .brand-panel with <img src="/images/landing-hero.png"> when a licensed clinical photo is supplied. */}
-        <div className="hero-visual"><div className="brand-panel" role="img" aria-label={t('brandPanelAlt')}>
-          <span className="brand-panel-cross" aria-hidden="true"><Plus size={96} strokeWidth={2}/></span>
-          <span className="brand-panel-caption">{t('brandCaption')}</span>
-        </div></div>
-      </div>
-    </section>
-
-    <section className="landing-features" id="features">
-      <div className="section-head"><h2>{t('features')}</h2><p>{t('featuresSub')}</p></div>
-      <div className="feature-bento" id="solutions">
-        <article className="feature-cell accent-cell">
-          <span className="feature-icon"><Smartphone size={22}/></span><h3>{t('featureNfc')}</h3><p>{t('featureNfcDesc')}</p>
-          <span className="feature-glyph" aria-hidden="true"><Radio size={64} strokeWidth={1.5}/></span>
-        </article>
-        <article className="feature-cell tint-cell">
-          <span className="feature-icon"><QrCode size={22}/></span><h3>{t('featureQr')}</h3><p>{t('featureQrDesc')}</p>
-        </article>
-        <article className="feature-cell">
-          <span className="feature-icon"><Pill size={22}/></span><h3>{t('featurePharmacy')}</h3><p>{t('featurePharmacyDesc')}</p>
-        </article>
-      </div>
-      <div className="trust-line">{t('trustLine')}</div>
-    </section>
-
-    <section className="landing-how" id="how-it-works">
-      <div className="how-layout">
-        <div className="how-intro"><h2>{t('howItWorks')}</h2><p>{t('howIntro')}</p></div>
-        <div className="how-steps">
-          {[[t('step1Title'),t('step1Desc')],[t('step2Title'),t('step2Desc')],[t('step3Title'),t('step3Desc')]].map(([title,desc],i)=>
-            <div className="how-step" key={i}><span className="how-num">{i+1}</span><div><h3>{title}</h3><p>{desc}</p></div></div>)}
-        </div>
-      </div>
-    </section>
-
-    <footer className="site-footer"><span>{t('footerRights')}</span><Link to="/privacy">{t('privacyPolicy')}</Link><Link to="/terms">{t('termsOfService')}</Link></footer>
-  </div>;
-}
-
 export function Register() {
-  const { t } = useTranslation(); const { register, verifyOtp } = useAuth(); const nav = useNavigate(); const {toast} = useToast();
+  const { t } = useTranslation(); const { language, copy } = usePublicCopy();
+  const { register, verifyOtp } = useAuth(); const nav = useNavigate(); const {toast} = useToast();
   const [step,setStep] = useState(0);
-  const [form,setForm] = useState<any>({role:'patient',name:'',email:'',password:'',phone:'',emergencyContact:{name:'',relationship:'',phone:''},nationalId:'',dateOfBirth:'',gender:'male',bloodGroup:'O+',city:'Alexandria',address:'',allergies:'',chronicDiseases:''});
+  const [form,setForm] = useState<any>({role:'patient',nameEn:'',nameAr:'',email:'',password:'',phone:'',emergencyContact:{name:'',relationship:'',phone:''},nationalId:'',dateOfBirth:'',gender:'',bloodGroup:'',city:'',address:'',allergies:'',chronicDiseases:''});
   const [otp,setOtp] = useState('');
-  const [challenge,setChallenge] = useState<{challengeId:string;devCode?:string}|null>(null);
+  const [challengeId,setChallengeId] = useState<string | null>(null);
   const [busy,setBusy] = useState(false);
   const [errors,setErrors] = useState<Record<string,string>>({});
   const set = (k:string,v:any)=>setForm((f:any)=>({...f,[k]:v}));
@@ -115,7 +48,7 @@ export function Register() {
   const validate = (stepNo:number) => {
     const e:Record<string,string> = {};
     if (stepNo===0) {
-      if (!form.name.trim()) e.name = t('fieldRequiredNamed',{field:t('name')});
+      Object.assign(e, nameErrors(form, t));
       if (!form.email.trim()) e.email = t('fieldRequiredNamed',{field:t('email')});
       else if (!EMAIL_RE.test(form.email.trim())) e.email = t('invalidEmail');
       if (!form.password) e.password = t('fieldRequiredNamed',{field:t('password')});
@@ -132,6 +65,10 @@ export function Register() {
     if (stepNo===2 && form.role==='patient') {
       if (!/^\d{14}$/.test(form.nationalId)) e.nationalId = t('invalidNationalId');
       if (!form.dateOfBirth) e.dateOfBirth = t('fieldRequiredNamed',{field:t('dateOfBirth')});
+      if (!['male','female'].includes(form.gender)) e.gender = t('fieldRequiredNamed',{field:t('gender')});
+    }
+    if (stepNo===2 && ['patient','doctor'].includes(form.role) && !form.city.trim()) {
+      e.city = t('fieldRequiredNamed',{field:t('city')});
     }
     return e;
   };
@@ -148,58 +85,80 @@ export function Register() {
       let profile: Record<string, any> = {};
       if (form.role==='patient') {
         profile = { patient:{ nationalId:form.nationalId, dateOfBirth:form.dateOfBirth, gender:form.gender,
-          bloodGroup:form.bloodGroup, city:form.city, address:form.address, allergies, chronicDiseases } };
+          ...(form.bloodGroup && { bloodGroup:form.bloodGroup }), city:form.city.trim(), address:form.address, allergies, chronicDiseases } };
       } else if (form.role==='doctor') {
-        profile = { doctor:{ specialty:form.specialty, licenseNumber:form.licenseNumber, city:form.city, clinicName:form.clinicName } };
+        profile = { doctor:{ specialty:form.specialty, licenseNumber:form.licenseNumber, city:form.city.trim(), clinicName:form.clinicName } };
       }
-      const r = await register({ name:form.name, email:form.email, password:form.password, role:form.role,
+      const r = await register({ nameEn:normalizeFullName(form.nameEn), nameAr:normalizeFullName(form.nameAr),
+        email:form.email, password:form.password, role:form.role,
         phone:form.phone, emergencyContact:form.emergencyContact, ...profile });
-      setChallenge(r); setStep(4);
+      if (r.requiresOtp) {
+        setChallengeId(r.challengeId);
+        setStep(4);
+      } else {
+        toast(t('registrationComplete'));
+        nav('/login', { replace: true });
+      }
     }
     catch(e:any){ setErrors({form:e.message||t('error')}); toast(e.message||t('error'),true); }
     finally { setBusy(false); }
   };
 
   const verify = async () => {
-    if (otp && !/^\d{6}$/.test(otp)) { setErrors({otp:t('invalidOtp')}); return; }
+    if (!challengeId || busy) return;
+    if (!/^\d{6}$/.test(otp)) { setErrors({otp:t('invalidOtp')}); return; }
     setErrors({});
-    try { await verifyOtp(challenge!.challengeId, otp || challenge?.devCode || '000000'); toast(t('saved')); nav('/app'); }
-    catch(e:any){ setErrors({form:e.message||t('error')}); toast(e.message||t('error'),true); }
+    setBusy(true);
+    try {
+      await verifyOtp(challengeId, otp);
+      toast(t('registrationComplete'));
+      nav('/login', { replace: true });
+    } catch(e:any) {
+      setErrors({form:e.message||t('error')});
+      toast(e.message||t('error'),true);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <div className="auth-wrap"><div className="auth-card">
-    <div className="auth-topbar"><BackButton fallback="/" onClick={goBack}/></div>
-    <div className="head">
-      <span className="brand-mark" style={{background:'var(--navy)',color:'#fff',marginBottom:10}}><Plus size={18} strokeWidth={3} aria-hidden="true"/></span>
-      <h2>{t('register')}</h2>
-      <p className="muted">{step<4?`${t('step')} ${step+1} ${t('of')} 4`:t('otp')}</p>
-      {step<4 ? <ol className="stepper" aria-label={t('registrationSteps')}>
-        {STEPS.map((key,i)=><li key={key} className={i<step?'done':i===step?'current':''} aria-current={i===step?'step':undefined}>
-          <span className="stepper-num" aria-hidden="true">{i<step?<CheckCircle2 size={14}/>:i+1}</span>
+  const fields = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (Object.keys(errors).length) fields.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [errors]);
+  const digits = new Intl.NumberFormat(language);
+  return <AuthFrame title={t('register')} description={copy.authRegisterNote} onBack={goBack}
+    lead={step < 4 && !inviteOnly ? <div className="public-steps">
+      <p role="status">{t('step')} {digits.format(step + 1)} {t('of')} {digits.format(STEPS.length)}</p>
+      <ol className="stepper" aria-label={t('registrationSteps')}>
+        {STEPS.map((key, i) => <li key={key} className={i < step ? 'done' : i === step ? 'current' : ''}
+          aria-current={i === step ? 'step' : undefined}>
+          <span className="stepper-num" aria-hidden="true">{i < step ? <CheckCircle2 size={14}/> : digits.format(i + 1)}</span>
           <span className="stepper-label">{t(key)}</span>
         </li>)}
-      </ol> : <div className="progress" aria-hidden="true">{[0,1,2,3].map(i=><i key={i} className="on"/>)}</div>}
-    </div>
-    <div className="auth-body">
+      </ol>
+    </div> : step === 4 ? <p role="status">{t('otp')}</p> : undefined}>
+    <form className="auth-body" ref={fields} noValidate onSubmit={event => {
+      event.preventDefault();
+      if (!busy && !inviteOnly) void (step < 4 ? next() : verify());
+    }}>
       {errors.form && <div className="alert red" role="alert">{errors.form}</div>}
       {step===0 && <>
-        <h3 className="form-section-title">{t('profile')}</h3>
-        <Field label={t('role')}>
-          <select className={cls('role')} value={form.role} onChange={e=>set('role',e.target.value)}>
+        <h2 className="sr-only">{t('profile')}</h2>
+        <Field label={t('role')} hint={inviteOnly ? t('inviteNote') : undefined}>
+          <select name="role" className={cls('role')} value={form.role} onChange={e=>set('role',e.target.value)}>
             {ROLE_OPTIONS.map(r=><option key={r.id} value={r.id}>{roleLabel(r.key,t,r.invite)}</option>)}
           </select>
-          {inviteOnly && <span className="hint" role="status">{t('inviteNote')}</span>}
         </Field>
-        <Field label={t('name')} error={errors.name}><input className={cls('name')} value={form.name} onChange={e=>set('name',e.target.value)} autoComplete="name"/></Field>
-        <Field label={t('email')} error={errors.email}><input className={cls('email')} type="email" value={form.email} onChange={e=>set('email',e.target.value)} autoComplete="email"/></Field>
-        <Field label={t('phoneNumber')} error={errors.phone}><input className={cls('phone')} placeholder="01012345678" value={form.phone} onChange={e=>set('phone',e.target.value)} autoComplete="tel"/></Field>
-        <Field label={t('password')} error={errors.password} hint={t('passwordHint')}><input className={cls('password')} type="password" value={form.password} onChange={e=>set('password',e.target.value)} autoComplete="new-password"/></Field>
+        {!inviteOnly && <><BilingualNameFields values={form} errors={errors} onChange={set}/>
+        <Field label={t('email')} error={errors.email}><input name="email" dir="ltr" inputMode="email" spellCheck={false} className={cls('email')} type="email" value={form.email} onChange={e=>set('email',e.target.value)} autoComplete="email"/></Field>
+        <Field label={t('phoneNumber')} error={errors.phone}><input name="phone" type="tel" inputMode="tel" dir="ltr" className={cls('phone')} value={form.phone} onChange={e=>set('phone',e.target.value)} autoComplete="tel"/></Field>
+        <Field label={t('password')} error={errors.password} hint={t('passwordHint')}><input name="password" className={cls('password')} type="password" value={form.password} onChange={e=>set('password',e.target.value)} autoComplete="new-password"/></Field></>}
       </>}
       {step===1 && <>
-        <h3 className="form-section-title">{t('emergencyContact')} <Badge tone="red">{t('required')}</Badge></h3>
+        <h2 className="form-section-title">{t('emergencyContact')} <Badge tone="red">{t('required')}</Badge></h2>
         <p className="muted">{t('emergencyContactHint')}</p>
         <Field label={t('fullNameArabic')} error={errors.ecName}><input className={cls('ecName')} dir="rtl" value={form.emergencyContact.name} onChange={e=>setE('name',e.target.value)}/></Field>
-        <Field label={t('phoneNumber')} error={errors.ecPhone}><input className={cls('ecPhone')} placeholder="01012345678" value={form.emergencyContact.phone} onChange={e=>setE('phone',e.target.value)}/></Field>
+        <Field label={t('phoneNumber')} error={errors.ecPhone}><input name="emergencyPhone" type="tel" inputMode="tel" dir="ltr" className={cls('ecPhone')} value={form.emergencyContact.phone} onChange={e=>setE('phone',e.target.value)} autoComplete="section-emergency tel"/></Field>
         <Field label={t('relationship')} error={errors.ecRelationship}>
           <select className={cls('ecRelationship')} value={form.emergencyContact.relationship} onChange={e=>setE('relationship',e.target.value)}>
             <option value="">-</option>
@@ -208,15 +167,19 @@ export function Register() {
         </Field>
       </>}
       {step===2 && <>
-        <h3 className="form-section-title">{form.role==='patient'?t('patient'):roleLabelKeyFor(form.role,t)} {t('roleDetails')}</h3>
+        <h2 className="form-section-title">{form.role==='patient'?t('patient'):roleLabelKeyFor(form.role,t)} {t('roleDetails')}</h2>
         {form.role==='patient'?<>
-          <Field label={t('nationalId')} error={errors.nationalId}><input className={cls('nationalId')} maxLength={14} value={form.nationalId} onChange={e=>set('nationalId',e.target.value)}/></Field>
+          <Field label={t('nationalId')} error={errors.nationalId}><input name="nationalId" dir="ltr" inputMode="numeric" className={cls('nationalId')} maxLength={14} value={form.nationalId} onChange={e=>set('nationalId',e.target.value)}/></Field>
           <div className="grid cols-2">
-            <Field label={t('dateOfBirth')} error={errors.dateOfBirth}><input className={cls('dateOfBirth')} type="date" value={form.dateOfBirth} onChange={e=>set('dateOfBirth',e.target.value)}/></Field>
-            <Field label={t('gender')}><select className="input" value={form.gender} onChange={e=>set('gender',e.target.value)}><option value="male">{t('male')}</option><option value="female">{t('female')}</option></select></Field>
+            <Field label={t('dateOfBirth')} error={errors.dateOfBirth}><input name="dateOfBirth" className={cls('dateOfBirth')} type="date" value={form.dateOfBirth} onChange={e=>set('dateOfBirth',e.target.value)}/></Field>
+            <Field label={t('gender')} error={errors.gender}><select name="gender" className={cls('gender')} value={form.gender} onChange={e=>set('gender',e.target.value)}>
+              <option value="" disabled>{copy.chooseOption}</option><option value="male">{t('male')}</option><option value="female">{t('female')}</option>
+            </select></Field>
           </div>
-          <Field label={t('bloodGroup')}><select className="input" value={form.bloodGroup} onChange={e=>set('bloodGroup',e.target.value)}>{['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(g=><option key={g}>{g}</option>)}</select></Field>
-          <Field label={t('city')}><input className="input" value={form.city} onChange={e=>set('city',e.target.value)}/></Field>
+          <Field label={t('bloodGroup')}><select name="bloodGroup" className="input" value={form.bloodGroup} onChange={e=>set('bloodGroup',e.target.value)}>
+            <option value="">{t('notRecorded')}</option>{['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(g=><option key={g}>{g}</option>)}
+          </select></Field>
+          <Field label={t('city')} error={errors.city}><input name="city" className={cls('city')} value={form.city} onChange={e=>set('city',e.target.value)}/></Field>
           <Field label={t('allergies')} hint={t('commaSeparated')}><input className="input" value={form.allergies} onChange={e=>set('allergies',e.target.value)}/></Field>
           <Field label={t('chronicConditions')} hint={t('commaSeparated')}><input className="input" value={form.chronicDiseases} onChange={e=>set('chronicDiseases',e.target.value)}/></Field>
         </>:<>
@@ -225,37 +188,40 @@ export function Register() {
             <Field label={t('specialty')}><input className="input" value={form.specialty||''} onChange={e=>set('specialty',e.target.value)}/></Field>
             <Field label={t('licenseNumber')}><input className="input" value={form.licenseNumber||''} onChange={e=>set('licenseNumber',e.target.value)}/></Field>
           </>}
-          <Field label={t('city')}><input className="input" value={form.city} onChange={e=>set('city',e.target.value)}/></Field>
+          <Field label={t('city')} error={errors.city}><input name="city" className={cls('city')} value={form.city} onChange={e=>set('city',e.target.value)}/></Field>
         </>}
       </>}
       {step===3 && <>
-        <h3 className="form-section-title">{t('confirm')}</h3>
+        <h2 className="form-section-title">{t('confirm')}</h2>
         {inviteOnly && <div className="alert amber" role="status">{t('inviteNote')}</div>}
         <dl className="confirm-list">
-          <dt>{t('name')}</dt><dd>{form.name}</dd>
+          <dt>{t('fullNameEnglish')}</dt><dd><bdi dir="ltr" lang="en">{normalizeFullName(form.nameEn)}</bdi></dd>
+          <dt>{t('fullNameArabic')}</dt><dd><bdi dir="rtl" lang="ar">{normalizeFullName(form.nameAr)}</bdi></dd>
           <dt>{t('email')}</dt><dd>{form.email}</dd>
           <dt>{t('phoneNumber')}</dt><dd><bdi dir="ltr">{form.phone}</bdi></dd>
           <dt>{t('emergencyContact')}</dt><dd>{form.emergencyContact.name} - <bdi dir="ltr">{form.emergencyContact.phone}</bdi></dd>
-          <dt>{t('role')}</dt><dd>{roleLabel(form.role,t,form.role==='hospital_admin'||form.role==='admin')}</dd>
+          <dt>{t('role')}</dt><dd>{roleLabelKeyFor(form.role,t)}</dd>
+          {form.role==='patient' && <>
+            <dt>{t('gender')}</dt><dd>{t(form.gender)}</dd>
+            <dt>{t('bloodGroup')}</dt><dd><bdi>{form.bloodGroup || t('notRecorded')}</bdi></dd>
+          </>}
+          {form.city.trim() && <><dt>{t('city')}</dt><dd dir="auto">{form.city.trim()}</dd></>}
         </dl>
         <p className="disclaimer">{t('aiDisclaimerRegister')}</p>
       </>}
-      {step===4 && <>
-        <h3 className="form-section-title">{t('otp')}</h3>
+      {step===4 && challengeId && <>
+        <h2 className="form-section-title">{t('otp')}</h2>
         <p className="muted">{t('otpHint')}</p>
-        {challenge?.devCode && <div className="alert blue"><AlertTriangle size={14} aria-hidden="true"/> {t('demoMode')}: {t('verifyOtp')} = <strong><bdi dir="ltr">{challenge.devCode}</bdi></strong></div>}
-        <Field label={t('verifyOtp')} error={errors.otp}><input className={cls('otp')} maxLength={6} inputMode="numeric" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></Field>
+        <Field label={t('verifyOtp')} error={errors.otp}><input name="verificationCode" dir="ltr" className={cls('otp')} maxLength={6} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,''))}/></Field>
       </>}
       <div className="form-actions">
-        {step>0 && step<4 && <BackButton fallback="/" onClick={goBack}/>}
-        {step<4
-          ? <button className="btn primary" onClick={()=>void next()} disabled={busy||(step===3&&inviteOnly)} aria-busy={busy}>{busy?t('loading'):t(step===3?'confirm':'continue')}</button>
-          : <button className="btn primary" onClick={()=>void verify()}>{t('verifyOtp')}</button>}
-        <div style={{flex:1}}/>
-        <Link className="btn sm" to="/login">{t('login')}</Link>
+        {!inviteOnly && (step < 4
+          ? <button type="submit" className="btn primary" disabled={busy} aria-busy={busy}>{busy ? t('loading') : t(step === 3 ? 'confirm' : 'continue')}</button>
+          : <button type="submit" className="btn primary" disabled={busy || !challengeId} aria-busy={busy}>{busy ? t('loading') : t('verifyOtp')}</button>)}
+        <Link className="public-auth-link" to="/login">{t('login')}</Link>
       </div>
-    </div>
-  </div></div>;
+    </form>
+  </AuthFrame>;
 }
 
 /** Localized role name without the invitation suffix. */
@@ -264,264 +230,118 @@ function roleLabelKeyFor(role: Role, t: (k: string) => string) {
   return t(key);
 }
 
+const passkeyLoginCopy = {
+  en: { use:'Use your passkey', hint:'Confirm on your device to finish signing in.', failed:'Passkey sign-in did not finish. Start sign-in again if the request expired.', enrolled:'Passkey saved. Sign in again with your new passkey.' },
+  ar: { use:'استخدم مفتاح المرور', hint:'أكّد على جهازك لإكمال تسجيل الدخول.', failed:'لم يكتمل تسجيل الدخول بمفتاح المرور. ابدأ من جديد إذا انتهت صلاحية الطلب.', enrolled:'تم حفظ مفتاح المرور. سجّل الدخول مرة أخرى باستخدام المفتاح الجديد.' },
+};
+
 export function Login() {
-  const { t } = useTranslation(); const { login, verifyMfa } = useAuth(); const nav = useNavigate(); const {toast} = useToast();
+  const { t } = useTranslation(); const { language, copy } = usePublicCopy(); const { login, verifyMfa, verifyLoginPin, verifyStaffPasskey, expired } = useAuth(); const nav = useNavigate(); const {toast} = useToast();
+  const pc = usePinCopy();
+  const pk = passkeyLoginCopy[language];
+  const routeNotice = useLocation().state?.passkeyEnrolled === true;
+  const [tabNotice, setTabNotice] = useState(hasPasskeyEnrollmentNotice);
+  useEffect(() => {
+    if (hasPasskeyEnrollmentNotice()) { setTabNotice(true); clearPasskeyEnrollmentNotice(); }
+  }, [routeNotice]);
+  const passkeyEnrolled = routeNotice || tabNotice;
   const demoMode = api.API_MODE === 'demo';
   const [email,setEmail] = useState(demoMode?'mona.patient@example.com':'');
   const [password,setPassword] = useState(demoMode?'Demo!onemed1':'');
-  const [mfaToken,setMfaToken] = useState<string|null>(null);
+  const [challenge,setChallenge] = useState<Exclude<api.LoginResult, {kind:'session'}> | null>(null);
+  const [setupSecret,setSetupSecret] = useState('');
   const [code,setCode] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const submit = async (e:React.FormEvent) => {
-    e.preventDefault(); setBusy(true); setError('');
-    try { await login(email,password); nav('/app'); }
-    catch(err:any) {
-      if(String(err.message).startsWith('MFA_REQUIRED:')) { setMfaToken(err.message.split(':')[1]); toast(t('mfaToast')); }
-      else { setError(err.message||t('invalidCredentials')); toast(err.message||t('invalidCredentials'),true); }
-    }
-    finally { setBusy(false); }
+  const resetChallenge = () => {
+    setChallenge(null);
+    setSetupSecret('');
+    setCode('');
+    setError('');
   };
-  return <div className="auth-wrap"><div className="auth-card">
-    <div className="auth-topbar"><BackButton fallback="/" to="/"/></div>
-    <div className="head">
-      <span className="brand-mark" style={{background:'var(--navy)',color:'#fff',marginBottom:10}}><Plus size={18} strokeWidth={3} aria-hidden="true"/></span>
-      <h2>{t('welcomeBack')}</h2>
-      <p className="muted"><span translate="no">OneMed</span> - {t('unifiedPlatform')}</p>
-    </div>
+  const submit = async (e:React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setError('');
+    if (challenge?.kind === 'pin' && !/^[0-9]{6,12}$/.test(code)) {
+      setError(pc.badPin);
+      return;
+    }
+    if (challenge && challenge.kind !== 'pin' && challenge.kind !== 'passkey' && (challenge.kind !== 'mfaSetup' || setupSecret) && !/^\d{6}$/.test(code)) {
+      setError(t('invalidOtp'));
+      return;
+    }
+    setBusy(true);
+    const advance = (result: api.LoginResult) => {
+      setCode('');
+      setPassword('');
+      if (result.kind === 'session') nav('/app');
+      else setChallenge(result);
+    };
+    try {
+      if (challenge?.kind === 'passkey') {
+        await verifyStaffPasskey(challenge);
+        nav('/app', { replace:true });
+      } else if (challenge?.kind === 'pin') {
+        advance(await verifyLoginPin(challenge.token, code));
+      } else if (challenge?.kind === 'mfa') {
+        await verifyMfa(challenge.token, code);
+        nav('/app');
+      } else if (challenge?.kind === 'mfaSetup') {
+        if (!setupSecret) {
+          const setup = await api.beginMfaSetup(challenge.token);
+          setSetupSecret(setup.secret);
+        } else {
+          await api.enableMfa(challenge.token, code);
+          resetChallenge();
+          toast(t('mfaSetupComplete'));
+        }
+      } else {
+        advance(await login(email,password));
+      }
+    } catch(err:unknown) {
+      const message = challenge?.kind === 'passkey' ? pk.failed : challenge?.kind === 'pin' ? err instanceof api.ApiError && err.status === 429 ? pc.limited
+        : err instanceof api.ApiError && err.message === 'Incorrect sign-in PIN.' ? pc.wrong : pc.stale
+        : err instanceof Error ? err.message : t('invalidCredentials');
+      setError(message);
+      toast(message,true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <AuthFrame title={t('welcomeBack')} description={copy.authLoginNote}>
     <form onSubmit={submit} className="auth-body">
+      {passkeyEnrolled && !challenge && <p className="alert" role="status">{pk.enrolled}</p>}
+      {expired && !challenge && <p className="alert amber" role="status">{copy.sessionExpired}</p>}
       {error && <div className="alert red" role="alert">{error}</div>}
-      {!mfaToken?<>
-        <Field label={t('email')}><input className="input" type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="email"/></Field>
-        <Field label={t('password')}><input className="input" type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></Field>
+      {!challenge?<>
+        <Field label={t('email')}><input name="email" dir="ltr" inputMode="email" spellCheck={false} className="input" type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="email"/></Field>
+        <Field label={t('password')}><input name="password" className="input" type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></Field>
         <button className="btn primary btn-block" disabled={busy} aria-busy={busy}>{busy?t('loading'):t('login')}</button>
       </>:<>
-        <h3 className="form-section-title">{t('mfa')}</h3>
-        <Field label={t('mfaCode')}><input className="input" maxLength={6} inputMode="numeric" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/></Field>
-        <button type="button" className="btn primary btn-block" onClick={async()=>{try{await verifyMfa(mfaToken,code||'123456');nav('/app');}catch(e:any){toast(e.message,true);}}}>{t('verifyOtp')}</button>
+        <h2 className="form-section-title">{challenge.kind === 'passkey' ? pk.use : challenge.kind === 'pin' ? pc.title : t(challenge.kind === 'mfaSetup' ? 'setupMfa' : 'mfa')}</h2>
+        {challenge.kind === 'passkey' && <p className="muted">{pk.hint}</p>}
+        {challenge.kind === 'pin' && <Field label={pc.pin} hint={pc.hint}>
+          <input name="loginPin" dir="ltr" className="input" type="password" minLength={6} maxLength={12}
+            inputMode="numeric" autoComplete="off" required value={code} onChange={e=>setCode(pinDigits(e.target.value))}/>
+        </Field>}
+        {challenge.kind === 'mfaSetup' && setupSecret && (
+          <p className="muted">{t('mfaSetupHint')} <code><bdi dir="ltr">{setupSecret}</bdi></code></p>
+        )}
+        {(challenge.kind === 'mfa' || (challenge.kind === 'mfaSetup' && setupSecret)) && (
+          <Field label={t('mfaCode')}>
+            <input name="verificationCode" dir="ltr" className="input" maxLength={6} inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/>
+          </Field>
+        )}
+        <button className="btn primary btn-block" disabled={busy} aria-busy={busy}>
+          {busy ? t('loading') : challenge.kind === 'passkey' ? pk.use : challenge.kind === 'pin' ? pc.submit : t(challenge.kind === 'mfa' ? 'verifyOtp' : setupSecret ? 'enableMfa' : 'setupMfa')}
+        </button>
+        <button type="button" className="btn sm" disabled={busy} onClick={resetChallenge}>{t('cancel')}</button>
       </>}
-      {demoMode && <div className="demo-note" role="note">
-        <AlertTriangle size={16} aria-hidden="true"/>
-        <div>
-          <strong>{t('demoMode')}</strong>
-          <span>{t('demoSampleCredentials')}</span>
-          <code><bdi dir="ltr">mona.patient@example.com / Demo!onemed1</bdi></code>
-          <code><bdi dir="ltr">karim.doctor@example.com / Demo!onemedD1</bdi></code>
-        </div>
-      </div>}
+      {demoMode && <p className="public-disclosure" role="note"><AlertTriangle size={16} aria-hidden="true"/>{copy.demoLogin}</p>}
       <div className="login-links"><Link to="/register">{t('signup')}</Link><Link to="/privacy">{t('privacyPolicy')}</Link></div>
     </form>
-  </div></div>;
+  </AuthFrame>;
 }
 
-export function EmergencyPage() {
-  const { token = '' } = useParams(); const { t, i18n } = useTranslation(); const {toast}=useToast();
-  const [attempt,setAttempt] = useState(0);
-  const [data,setData] = useState<any>(null);
-  const [error,setError] = useState('');
-  const [loading,setLoading] = useState(true);
-  const [chat,setChat] = useState<ChatTurn[]>([]);
-  const [msg,setMsg] = useState('');
-  const [openChat,setOpenChat] = useState(false);
-
-  useEffect(()=>{
-    let live=true; setLoading(true); setError('');
-    void api.emergencyProfile(token)
-      .then(r=>{ if(live){ setData(r); setLoading(false); } })
-      .catch((e:any)=>{ if(live){ setError(e.message||t('invalidQrToken')); setLoading(false); } });
-    return ()=>{ live=false; };
-  },[token,attempt]);
-
-  const send = async (text:string) => {
-    if(!text.trim()) return;
-    setChat(p=>[...p,{role:'user',text}]); setMsg('');
-    try {
-      const r = await api.emergencyChat(token, text, i18n.language==='ar'?'ar':'en');
-      setChat(p=>[...p,{role:'assistant', text:r.text, sources:r.sources, confidence:r.confidence, disclaimer:r.disclaimer,
-        scope:r.scope, mode:r.mode, error:r.error, retryable:r.retryable, followUp:r.followUp}]);
-    } catch(e:any) { setChat(p=>[...p,{role:'assistant', text:e.message||t('serviceUnavailable')}]); }
-  };
-  const lastQuestion = [...chat].reverse().find((c) => c.role === 'user')?.text || '';
-  const report = (turn: ChatTurn) => void api.reportIssue({
-    kind:'emergency_chat', message:t('issueReasonFirstAid'), source:turn.sources?.join(', ')||'emergency-chat',
-  }).then(()=>toast(t('issueLogged'))).catch((e:any)=>toast(e.message,true));
-
-  const v = data?.visible; const s = data?.settings;
-  const ready = !loading && !error && !!v;
-  const canChat = ready && !!s?.aiChatbotEnabled;
-
-  return <div className="public-shell">
-    <div className="public-top">
-      <span className="logo" translate="no">OneMed</span>
-      <span className="public-top-note">{t('noLogin')}</span>
-      <div style={{flex:1}}/>
-      <BackButton fallback="/"/>
-      <button type="button" className="icon-btn public-lang" aria-label={t('language')}
-        onClick={()=>setLang(i18n.language==='en'?'ar':'en')}>
-        <Languages size={16}/>
-      </button>
-    </div>
-
-    <main className="public-wrap emergency-wrap" id="emergency-content">
-      {loading && <section className="emergency-state" aria-busy="true" aria-label={t('loadingEmergency')}>
-        <Skeleton lines={5}/><p className="state-caption">{t('loadingEmergency')}</p>
-      </section>}
-
-      {!loading && error && <section className="emergency-state" role="alert">
-        <AlertTriangle size={28} aria-hidden="true"/>
-        <h2>{t('emergencyErrorTitle')}</h2>
-        <p>{error}</p>
-        <p className="state-caption">{t('callEmergency')}</p>
-        <button type="button" className="btn primary" onClick={()=>setAttempt(n=>n+1)}>{t('retry')}</button>
-      </section>}
-
-      {!loading && !error && !v && <section className="emergency-state">
-        <QrCode size={28} aria-hidden="true"/>
-        <h2>{t('emergencyEmptyTitle')}</h2>
-        <p>{t('invalidQrToken')}</p>
-        <button type="button" className="btn outline" onClick={()=>setAttempt(n=>n+1)}>{t('retry')}</button>
-      </section>}
-
-      {ready && <>
-        <header className="emergency-hero">
-          <span className="avatar emergency-avatar" aria-hidden="true">{(v.patientName||'?').slice(0,2).toUpperCase()}</span>
-          <div className="emergency-identity">
-            <h1>{v.patientName||t('unknown')}</h1>
-            <p>{t('emergencyRecord')}</p>
-          </div>
-          {v.bloodGroup && <div className="blood-badge" aria-label={`${t('bloodGroup')} ${v.bloodGroup}`}>
-            <DropletIcon/>
-            <span className="blood-label">{t('bloodGroup')}</span>
-            <strong><bdi dir="ltr">{v.bloodGroup}</bdi></strong>
-          </div>}
-          <a className="btn danger emergency-call" href="tel:123" aria-label={t('call123')}>
-            <Phone size={16} aria-hidden="true"/> {t('call123')}
-          </a>
-        </header>
-
-        {v.allergies !== undefined && <section className={`emergency-section ${v.allergies.length?'critical':''}`} aria-labelledby="emergency-allergies">
-          <h2 id="emergency-allergies">{t('criticalAllergies')}</h2>
-          {v.allergies.length
-            ? <div className="emergency-alert"><AlertTriangle size={20} aria-hidden="true"/><strong>{v.allergies.join(', ')}</strong></div>
-            : <p className="muted">{t('noKnownAllergies')}</p>}
-        </section>}
-
-        {v.chronicConditions !== undefined && <section className="emergency-section" aria-labelledby="emergency-conditions">
-          <h2 id="emergency-conditions">{t('chronicConditions')}</h2>
-          {v.chronicConditions.length
-            ? <ul className="emergency-list">{v.chronicConditions.map((x:string)=><li key={x}>{x}</li>)}</ul>
-            : <p className="muted">{t('noneOnFile')}</p>}
-        </section>}
-
-        {v.medications !== undefined && <section className="emergency-section" aria-labelledby="emergency-medications">
-          <h2 id="emergency-medications">{t('currentMedications')}</h2>
-          {v.medications.length
-            ? <ul className="emergency-list">{v.medications.map((m:string,i:number)=><li key={i}>{m}</li>)}</ul>
-            : <p className="muted">{t('noMedicationsFile')}</p>}
-        </section>}
-
-        {v.emergencyContacts !== undefined && <section className="emergency-section" aria-labelledby="emergency-contacts">
-          <h2 id="emergency-contacts">{t('emergencyContact')}</h2>
-          {v.emergencyContacts.length ? v.emergencyContacts.map((c:any,i:number)=>
-            <div className="emergency-row" key={i}>
-              <div><strong>{c.name}</strong><span className="muted">{c.relationship}</span></div>
-              {c.phone && <a className="btn sm danger" href={`tel:${c.phone}`} aria-label={`${t('call')} ${c.name}`}><Phone size={14}/>{t('call')}</a>}
-            </div>) : <p className="muted">{t('noneOnFile')}</p>}
-          {v.primaryPhysician && <div className="emergency-row">
-            <div><strong>{v.primaryPhysician}</strong><span className="muted">{t('primaryPhysician')}</span></div>
-            {v.primaryPhysicianPhone && <a className="btn sm danger" href={`tel:${v.primaryPhysicianPhone}`} aria-label={`${t('call')} ${v.primaryPhysician}`}><Phone size={14}/>{t('call')}</a>}
-          </div>}
-        </section>}
-      </>}
-    </main>
-
-    {canChat && <div className="bottom-cta">
-      <button type="button" className="btn primary" onClick={()=>setOpenChat(true)}><Bot size={18}/>{t('askAi')}</button>
-    </div>}
-
-    {openChat && <Modal className="chat-modal" title={t('askAi')} onClose={()=>setOpenChat(false)} footer={
-      <div className="chat-compose">
-        <div className="chat-quick">
-          {[t('quickCollapse'),t('quickSeizure'),t('quickAllergy')].map(q=>
-            <button key={q} type="button" className="btn sm outline" onClick={()=>void send(q)}>{q}</button>)}
-        </div>
-        <div className="chat-input-row">
-          <input className="input" placeholder={t('emergencyPrompt')} value={msg}
-            onChange={e=>setMsg(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void send(msg);}}/>
-          <button type="button" className="btn primary" aria-label={t('send')} onClick={()=>void send(msg)}><MirroredIcon><Send size={16}/></MirroredIcon></button>
-        </div>
-      </div>
-    }>
-      <div className="chat-chips">
-        <span className="chip"><strong>{v?.patientName||'-'}</strong></span>
-        {(v?.chronicConditions||[]).map((c:string)=><span key={c} className="chip red">{c}</span>)}
-        {v?.bloodGroup && <span className="chip blue"><bdi dir="ltr">{v.bloodGroup}</bdi></span>}
-        {(v?.allergies||[]).map((a:string)=><span key={a} className="chip red">{t('allergyLabel')} {a}</span>)}
-      </div>
-      <div className="alert blue">{t('firstAidDisclaimer')}</div>
-      <div className="chat-log">
-        {chat.length===0 && <p className="muted chat-hint">{t('emergencyPrompt')}</p>}
-        {chat.map((c,i)=><div key={i} className={`msg ${c.role==='user'?'me':''}`}>
-          <div style={{whiteSpace:'pre-wrap'}}>{c.text}</div>
-          {c.sources?.length?<div className="chat-sources">{c.sources.join(' · ')}</div>:null}
-          {c.confidence && <Badge tone={c.confidence==='High'?'green':'amber'}>{t(c.confidence==='Knowledge Gap'?'knowledgeGapShort':String(c.confidence).toLowerCase())}</Badge>}
-          {c.error && <div className="alert red" role="alert">{c.error}
-            {c.retryable && lastQuestion && <button type="button" className="btn sm outline chat-report" onClick={()=>void send(lastQuestion)}>{t('retry')}</button>}</div>}
-          {c.role==='assistant' && c.disclaimer && <div className="chat-sources">{c.disclaimer}</div>}
-          {c.role==='assistant' && <button type="button" className="btn sm outline chat-report" onClick={()=>report(c)}>{t('reportIssue')}</button>}
-        </div>)}
-      </div>
-    </Modal>}
-  </div>;
-}
-
-function DropletIcon(){ return <Droplet size={28} strokeWidth={2.2} aria-hidden="true"/>; }
-
-export function NfcLanding() {
-  const { token='' } = useParams(); const { t } = useTranslation(); const nav = useNavigate();
-  const [resolved,setResolved] = useState<{patientId:string;emergencyToken?:string}|null>(null); const [error,setError] = useState('');
-  useEffect(()=>{ void api.resolveNfc(token).then(setResolved).catch(e=>setError(e.message||t('invalidNfcToken'))); },[token]);
-  return <div className="public-shell"><div className="public-top"><span className="logo" translate="no">OneMed</span><span className="public-top-note" translate="no">NFC / QR</span><div style={{flex:1}}/><BackButton fallback="/"/></div>
-    <main className="public-wrap" style={{paddingTop:50}}><Card title={t('patientIdCard')} pad><p className="muted">{t('wristbandIntro')}</p>
-      {error ? <div className="alert red" role="alert">{error}</div> : <div className="alert green">{resolved?t('patientVerified', {id:resolved.patientId}):t('verifyingWristband')}</div>}
-      <button className="btn navy btn-block" style={{marginBottom:10}} onClick={()=>nav('/login')}><Stethoscope size={16}/> {t('patientDashboard')} ({t('login')})</button>
-      <button className="btn outline btn-block" disabled={!resolved?.emergencyToken} onClick={()=>nav(`/emergency/${resolved!.emergencyToken}`)}><HeartPulseIcon size={16}/> {t('emergencyInfo')}</button>
-      <div className="disclaimer" style={{marginTop:14}}>{t('nfcDisclaimer')}</div>
-    </Card></main></div>;
-}
-
-export function FulfillmentPage() {
-  const { token='' } = useParams(); const { t } = useTranslation(); const {toast} = useToast();
-  const [rx,setRx] = useState<Prescription|null>(null); const [pharmacies,setPharmacies] = useState<Pharmacy[]>([]); const [selected,setSelected] = useState<string|null>(null);
-  const [loadError,setLoadError] = useState(''); const [loading,setLoading] = useState(true);
-  useEffect(()=>{
-    let cancelled=false;
-    const load = (coords?:{lat:number;lng:number}) => {
-      void api.fulfillmentProfile(token,coords).then(result=>{
-        if(cancelled) return;
-        setRx(result.prescription);
-        setPharmacies(result.pharmacies.map((p:any)=>({...p,lat:p.lat??31.2,lng:p.lng??29.92,location:{lat:p.lat??31.2,lng:p.lng??29.92}})));
-        setLoading(false);
-      }).catch((e:any)=>{ if(cancelled)return; setLoadError(e.message||t('invalidFulfillmentLink')); setLoading(false); });
-    };
-    if(navigator.geolocation) navigator.geolocation.getCurrentPosition(pos=>load({lat:pos.coords.latitude,lng:pos.coords.longitude}),()=>load(),{timeout:3000});
-    else load();
-    return ()=>{cancelled=true;};
-  },[token]);
-  const choose = async (p:Pharmacy) => {
-    if(!rx) return; setSelected(p.id);
-    try { const result=await api.selectPharmacy(token,p.id); window.open(result.whatsappUrl,'_blank'); toast(t('orderPlaced')); }
-    catch(e:any){ toast(e.message,true); }
-  };
-  return <div className="public-shell"><div className="public-top"><span className="logo" translate="no">OneMed</span><span className="public-top-note">{t('prescriptions')}</span><div style={{flex:1}}/><BackButton fallback="/"/></div>
-    <main className="public-wrap" style={{maxWidth:680}}>
-      <PageHead title={t('selectPharmacy')} subtitle={rx?`${rx.patientName} - ${rx.medicines.length} ${t('extractedMedicines').toLowerCase()}`:''}/>
-      {loading && <Card><Skeleton lines={4}/></Card>}
-      {loadError && <div className="alert red" role="alert">{loadError}</div>}
-      {rx && <Card title={t('extractedMedicines')}><div className="table-wrap"><table className="tbl"><thead><tr><th>{t('medicine')}</th><th>{t('dosage')}</th><th>{t('frequency')}</th><th>{t('duration')}</th></tr></thead><tbody>{rx.medicines.map((m,i)=><tr key={i}><td>{m.name}</td><td>{m.dosage}</td><td>{m.frequency}</td><td>{m.duration}</td></tr>)}</tbody></table></div><div className="disclaimer" style={{marginTop:10}}>{rx.linkExpiresAt && `${t('expires')}: ${new Date(rx.linkExpiresAt).toLocaleString()}`}</div></Card>}
-      <Card title={t('nearbyPharmacies')} style={{marginTop:16}}>{pharmacies.length
-        ? <div className="grid">{pharmacies.map(p=><div key={p.id} className="card" style={{boxShadow:'none',borderColor:selected===p.id?'var(--teal)':'var(--line)'}}><div style={{display:'flex',justifyContent:'space-between'}}><strong><StoreIcon size={16}/> {p.name}</strong><Badge tone="green">{p.hours}</Badge></div><div className="muted" style={{fontSize:13}}><MapPin size={13}/> {p.address} · {p.rating}</div><button className="btn primary sm" style={{marginTop:8}} onClick={()=>choose(p)}>{selected===p.id?<><CheckCircle2 size={14}/> {t('sendWhatsapp')}</>:<><MessageCircle size={14}/> {t('selectPharmacy')}</>}</button></div>)}</div>
-        : !loading && !loadError && <Empty message={t('noRecords')}/>}
-      </Card>
-    </main></div>;
-}
+export { FulfillmentPage } from './fulfillment';

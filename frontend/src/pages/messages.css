@@ -1,0 +1,128 @@
+.care-inbox, .thread-view {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.care-inbox { display: grid; grid-template-columns: minmax(250px, 32%) minmax(0, 1fr); }
+.care-inbox:is([data-messaging-role="patient"],[data-messaging-role="doctor"]) .thread-placeholder {
+  background:var(--surface-muted); border-inline-start:1px solid var(--line);
+  border-start-end-radius:var(--radius); border-end-end-radius:var(--radius);
+}
+.care-inbox:is([data-messaging-role="patient"],[data-messaging-role="doctor"]) .thread-open strong {
+  display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--space-2);
+}
+.care-inbox:is([data-messaging-role="patient"],[data-messaging-role="doctor"]) .thread-open strong bdi { min-inline-size:0; }
+.thread-list { padding: var(--space-3); overflow-y: auto; max-height: calc(100dvh - 180px); }
+.thread-list h3 { margin-block: var(--space-4) var(--space-2); }
+.thread-field-label { display: block; color: var(--navy); font-size: var(--text-label); font-weight: var(--weight-medium); line-height: 1.25; }
+.thread-list > .thread-field-label { margin-block-end: var(--space-1); }
+.thread-row, .thread-view header, .thread-view form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.thread-row { padding-block: var(--space-2); border-bottom: 1px solid var(--line); }
+.thread-open {
+  flex: 1;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  min-height: 44px;
+}
+.thread-open:hover, .thread-open[aria-current="true"] { background: var(--soft-teal); }
+.thread-open span:not(.badge) { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-placeholder { display: grid; place-items: center; background: var(--bg); min-height: 360px; }
+.thread-view { display: flex; flex-direction: column; height: min(740px,calc(100dvh - 180px)); min-height: 360px; }
+.care-inbox .thread-view { border: none; border-inline-start: 1px solid var(--line); }
+.thread-view header, .thread-view form { padding: var(--space-3); }
+.thread-view header h2 { font-size: 18px; }
+.thread-view .input { min-width: 0; flex: 1; }
+.thread-advice { background: var(--soft); padding-inline: var(--space-3); display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--space-1); }
+.thread-advice a { font-weight: 600; text-decoration: underline; min-height: 44px; display: inline-flex; align-items: center; }
+.thread-log { flex: 1; min-height: 0; overscroll-behavior: contain; overflow-y: auto; padding: var(--space-3); background: var(--bg); overflow-anchor: none; }
+.thread-date { text-align: center; margin: var(--space-3) auto; font-size: 13px; color: var(--muted); }
+.thread-bubble {
+  margin-block: var(--space-2);
+  width: fit-content;
+  max-width: min(84%, 60ch);
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  white-space: pre-wrap;
+  font-size: 16px;
+}
+.thread-bubble.own { margin-inline-start: auto; color: white; background: var(--teal); }
+.thread-bubble small { display: block; font-size: 12px; margin-top: var(--space-1); }
+[dir="rtl"] .thread-back svg { transform: scaleX(-1); }
+:is(.care-inbox,.thread-view) :is(.input,.btn) { min-height: 44px; min-width: 44px; }
+:is(.care-inbox,.thread-view) .input { font-size: 16px; }
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) and (orientation: landscape) {
+  .care-inbox { display: block; }
+  .thread-placeholder, .has-thread .thread-list { display: none; }
+  .thread-list { max-height: none; }
+  .thread-view {
+    position: fixed;
+    z-index: 70;
+    inset-inline: 0;
+    inset-block-start: var(--keyboard-top, 0px);
+    block-size: 100vh;
+    block-size: var(--keyboard-height, 100dvh);
+    min-height: 0;
+    padding-block-start: env(safe-area-inset-top);
+    padding-block-end: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    border-radius: 0;
+  }
+  .thread-view header, .thread-view form { padding: var(--space-2); }
+  .thread-view header { min-block-size: calc(var(--control-size) + 2 * var(--space-2)); max-block-size: 24%; overflow: auto; }
+  .thread-advice { font-size: 13px; }
+}
+
+.thread-view > :not(.thread-log) { flex-shrink: 0; }
+.thread-heading { min-width: 0; }
+.thread-heading h2 { overflow-wrap: anywhere; }
+.thread-order-context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.thread-medicine { background: var(--soft); border-radius: var(--radius-sm); padding: 3px 7px; font-size: .8rem; }
+.thread-view textarea.input { resize: none; min-block-size: 44px; max-block-size: 7rem; }
+.thread-view .thread-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: var(--space-1);
+  align-items: end;
+  background: var(--card);
+  border-block-start: 1px solid var(--line);
+}
+.thread-composer .thread-field-label { grid-column: 1 / -1; }
+@media (max-width: 950px) and (max-height: 500px) and (orientation: landscape) {
+  .thread-view .thread-composer { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .thread-composer .thread-field-label { grid-column: auto; align-self: center; }
+}
+.thread-inline-alert { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+.thread-feedback { display: flex; flex-direction: column; }
+.thread-jump { align-self: center; margin-block: var(--space-1); }
+.thread-read-only { color: var(--muted); padding: var(--space-2) var(--space-3); }
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) and (orientation: landscape) {
+  .care-inbox .thread-view { border-inline-start: none; }
+  .thread-feedback { max-block-size: min(7rem, 25%); overflow: auto; overscroll-behavior: contain; }
+}
+
+/* The order inbox shares the same conversation and keyboard behavior. */
+.care-inbox[data-messaging-role="pharmacy"] { max-inline-size: 70rem; }
+.care-inbox[data-messaging-role="pharmacy"] .thread-placeholder {
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  color: var(--teal);
+}
+.care-inbox[data-messaging-role="pharmacy"] .thread-placeholder .empty { padding: 0 var(--space-3); }

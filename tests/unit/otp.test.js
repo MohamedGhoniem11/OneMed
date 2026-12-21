@@ -1,7 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createOtpChallenge, verifyOtpChallenge } from "../../src/services/otp.service.js";
 import { createLocalStore } from "../../src/store/local.store.js";
 import { resetStoreForTests, setStoreForTests } from "../../src/store/index.js";
+
+vi.hoisted(() => {
+  process.env.MFA_ENABLED = "true";
+  process.env.AUTH_OTP_DEV_DELIVERY = "true";
+});
 
 beforeEach(() => {
   resetStoreForTests();

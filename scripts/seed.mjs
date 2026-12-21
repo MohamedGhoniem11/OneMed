@@ -1,18 +1,21 @@
-import "dotenv/config";
-import crypto from "node:crypto";
-import { createEmergency, createFulfillment, createNfc } from "../src/services/token.service.js";
-import { generateSecret } from "otplib";
-import { requiresMfa } from "../src/constants/auth.js";
+import { ASSIGNMENT_STATE, ORDER_STATUS } from "../src/constants/pharmacy-order.js";
+import { EXTRACTION_STATUS, PRESCRIPTION_STATUS } from "../src/schemas/prescription.schema.js";
+import { orderConversation } from "../src/services/order-conversation.js";
+import { FIRST_AID_GUIDELINES } from "../src/data/first-aid-guidelines.js";
+import { prepareGuidelineRows } from "./seed-guidelines.mjs";
+import { buildAdminFixtures, organizationFixtureFields } from "./seed-admin-fixtures.mjs";
+import { seedAdminInvitation } from "./seed-admin-invite.mjs";
+import { buildDashboardFixtures } from "./seed-dashboard-fixtures.mjs";
 
 /**
  * Idempotent synthetic dataset (R82, M1 acceptance).
  *
- * Populates the real store with fictional institutions, one account per role,
+ * Populates the local store with fictional institutions, accounts for six roles,
  * patients with longitudinal clinical data, consents that let each staff role
  * perform its job, prescriptions in every fulfillment state, messages and the
  * first-aid KB with deterministic local embeddings. Every value is invented;
- * no real patient data is used. Safe to repeat: stable IDs skip existing records
- * and passwords are never overwritten after the first run.
+ * no real patient data is used. Repeat before starting the API: stable IDs skip
+ * existing records, and passwords and capability links are never rotated.
  *
  * These accounts are for local evaluation only. Never use them in production.
  */
@@ -296,11 +299,9 @@ const SYNTHETIC = {
       address: "14 El-Geish Road, Alexandria",
       city: "Alexandria",
       phone: "01098765432",
-      whatsapp: "01098765432",
       location: { lat: 31.201, lng: 29.921 },
       openingHours: "Open 24/7",
       hours: "Open 24/7",
-      rating: 4.8,
       active: true,
       status: "approved",
       verified: true,
@@ -314,11 +315,9 @@ const SYNTHETIC = {
       address: "3 Saad Zaghloul Square, Alexandria",
       city: "Alexandria",
       phone: "01234567891",
-      whatsapp: "01234567891",
       location: { lat: 31.198, lng: 29.918 },
       openingHours: "08:00 - 22:00",
       hours: "08:00 - 22:00",
-      rating: 4.5,
       active: true,
       status: "approved",
       verified: true,
@@ -327,20 +326,36 @@ const SYNTHETIC = {
     {
       id: "pharm_nile",
       institutionId: "pharm_nile",
-      licenseNumber: "PH-GIZ-003",
+      licenseNumber: "PH-CAI-003",
       name: "Nile Pharmacy",
-      address: "21 El-Tahrir Street, Giza",
-      city: "Giza",
+      address: "Downtown, Cairo",
+      city: "Cairo",
       phone: "01227778899",
-      whatsapp: "01227778899",
-      location: { lat: 30.0444, lng: 31.2357 },
+      location: { lat: 30.0444, lng: 31.2377 },
       openingHours: "09:00 - 23:00",
       hours: "09:00 - 23:00",
-      rating: 0,
       active: false,
       status: "pending",
       verified: false,
       monthlyFee: 1500,
+    },
+    {
+      id: "pharm_raml", institutionId: "pharm_raml", licenseNumber: "PH-ALX-004",
+      name: "Raml Demo Pharmacy", address: "Raml, Alexandria", city: "Alexandria",
+      location: { lat: 31.243, lng: 29.979 }, openingHours: "09:00 - 22:00",
+      hours: "09:00 - 22:00", active: true, status: "approved", verified: true, monthlyFee: 1500,
+    },
+    {
+      id: "pharm_maadi", institutionId: "pharm_maadi", licenseNumber: "PH-CAI-005",
+      name: "Maadi Demo Pharmacy", address: "Maadi, Cairo", city: "Cairo",
+      location: { lat: 29.960, lng: 31.256 }, openingHours: "09:00 - 22:00",
+      hours: "09:00 - 22:00", active: true, status: "approved", verified: true, monthlyFee: 1500,
+    },
+    {
+      id: "pharm_nasr", institutionId: "pharm_nasr", licenseNumber: "PH-CAI-006",
+      name: "Nasr City Demo Pharmacy", address: "Nasr City, Cairo", city: "Cairo",
+      location: { lat: 30.058, lng: 31.337 }, openingHours: "08:00 - 23:00",
+      hours: "08:00 - 23:00", active: true, status: "approved", verified: true, monthlyFee: 1500,
     },
   ],
   prescriptions: [
@@ -353,8 +368,8 @@ const SYNTHETIC = {
         { name: "Metformin", dose: "500mg", frequency: "twice daily", duration: "30 days" },
         { name: "Glimepiride", dose: "1mg", frequency: "once daily", duration: "30 days" },
       ],
-      status: "confirmed",
-      orderStatus: "ready",
+      status: PRESCRIPTION_STATUS.CONFIRMED,
+      orderStatus: ORDER_STATUS.READY,
       date: "2026-02-20T10:00:00.000Z",
     },
     {
@@ -363,8 +378,8 @@ const SYNTHETIC = {
       patientId: "user_patient_2",
       diagnosis: "Asthma follow-up",
       items: [{ name: "Salbutamol", dose: "100mcg", frequency: "as needed", duration: "30 days" }],
-      status: "confirmed",
-      orderStatus: "received",
+      status: PRESCRIPTION_STATUS.CONFIRMED,
+      orderStatus: ORDER_STATUS.RECEIVED,
       date: "2026-03-02T10:00:00.000Z",
     },
     {
@@ -373,8 +388,7 @@ const SYNTHETIC = {
       patientId: "user_patient_4",
       diagnosis: "Hypertension review",
       items: [{ name: "Amlodipine", dose: "5mg", frequency: "once daily", duration: "30 days" }],
-      status: "confirmed",
-      orderStatus: "preparing",
+      status: PRESCRIPTION_STATUS.CONFIRMED,
       date: "2026-03-08T10:00:00.000Z",
     },
     {
@@ -383,9 +397,35 @@ const SYNTHETIC = {
       patientId: "user_patient_5",
       diagnosis: "Thyroid review",
       items: [{ name: "Levothyroxine", dose: "50mcg", frequency: "once daily", duration: "60 days" }],
-      status: "confirmed",
-      orderStatus: "verifying",
+      status: PRESCRIPTION_STATUS.CONFIRMED,
       date: "2026-03-12T10:00:00.000Z",
+    },
+    {
+      id: "rx_syn_5",
+      doctorId: "user_doctor_2",
+      patientId: "user_patient_2",
+      diagnosis: "Respiratory follow-up",
+      items: [{ name: "Salbutamol", dose: "100mcg", frequency: "as needed", duration: "30 days" }],
+      status: PRESCRIPTION_STATUS.CONFIRMED,
+      date: "2026-03-26T10:00:00.000Z",
+    },
+    {
+      id: "rx_demo_unassigned",
+      doctorId: "user_doctor_1",
+      patientId: "user_patient_1",
+      items: [{ name: "Metformin", dosage: "500mg", frequency: "BID", duration: "30 days" }],
+      status: PRESCRIPTION_STATUS.CONFIRMED,
+      date: "2026-06-20T10:00:00.000Z",
+    },
+    {
+      id: "rx_demo_fulfilled",
+      doctorId: "user_doctor_1",
+      patientId: "user_patient_1",
+      diagnosis: "Routine follow-up",
+      items: [{ name: "Metformin", dosage: "500mg", frequency: "BID", duration: "30 days" }],
+      status: PRESCRIPTION_STATUS.CONFIRMED,
+      orderStatus: ORDER_STATUS.COMPLETED,
+      date: "2026-05-20T10:00:00.000Z",
     },
   ],
   records: [
@@ -455,6 +495,11 @@ const SYNTHETIC = {
       status: "active",
       expiresAt: "2027-01-01T00:00:00.000Z",
     },
+    ...["user_patient_2", "user_patient_5"].map((patientId) => ({
+      id: `consent_syn_${patientId}_inst_nasr_clinic`, patientId,
+      granteeType: "institution", granteeId: "inst_nasr_clinic", scope: ["records"],
+      purpose: "Clinic care coordination", status: "active", expiresAt: "2027-12-31T00:00:00.000Z",
+    })),
   ],
 };
 
@@ -525,12 +570,19 @@ SYNTHETIC.records.push(
     observedAt: "2026-06-02T10:00:00.000Z", uploadedBy: "user_doctor_2", source: "clinic", reviewed: true },
 );
 // The low-confidence record must appear in the lab verification queue.
-SYNTHETIC.records.find((r) => r.id === "rec_syn_review_1").confidence = 62;
+const pendingRecord = SYNTHETIC.records.find((r) => r.id === "rec_syn_review_1");
+Object.assign(pendingRecord, { confidence: 62, reviewed: false, lifecycle: "manual_review" });
 
 // Consent grants that let each role do its job on the fictional cohort.
+function addConsent(grant) {
+  if (!SYNTHETIC.consents.some((existing) => existing.patientId === grant.patientId
+      && existing.granteeType === grant.granteeType && existing.granteeId === grant.granteeId)) {
+    SYNTHETIC.consents.push(grant);
+  }
+}
 for (const patient of SYNTHETIC.patients) {
   for (const doctor of SYNTHETIC.doctors) {
-    SYNTHETIC.consents.push({
+    addConsent({
       id: `consent_syn_${patient.uid}_${doctor.uid}`, patientId: patient.uid,
       granteeType: "doctor", granteeId: doctor.uid,
       scope: ["demographics", "records", "prescriptions", "emergency"],
@@ -538,7 +590,7 @@ for (const patient of SYNTHETIC.patients) {
     });
   }
   for (const institutionId of ["inst_alexandria_lab", "inst_alexandria_main"]) {
-    SYNTHETIC.consents.push({
+    addConsent({
       id: `consent_syn_${patient.uid}_${institutionId}`, patientId: patient.uid,
       granteeType: "institution", granteeId: institutionId, scope: ["records"],
       purpose: institutionId.includes("lab") ? "Laboratory result sharing" : "Hospital care coordination",
@@ -550,9 +602,6 @@ for (const patient of SYNTHETIC.patients) {
 // Notifications and care-team conversations for the dashboard inboxes.
 SYNTHETIC.notifications = [
   { id: "syn_notif_1", userId: "user_patient_1", title: "New lab result available", body: "Diabetes follow-up panel · June 2026", type: "lab", read: false, createdAt: "2026-06-20T09:05:00.000Z" },
-  { id: "syn_notif_2", userId: "user_patient_1", title: "Prescription ready", body: "Your pharmacy fulfillment link is active for 24 hours", type: "prescription", read: false, createdAt: "2026-06-21T11:00:00.000Z" },
-  { id: "syn_notif_3", userId: "user_patient_2", title: "Result needs review", body: "A lab result is awaiting verification", type: "lab", read: false, createdAt: "2026-06-11T08:00:00.000Z" },
-  { id: "syn_notif_4", userId: "user_doctor_1", title: "Consultation scheduled", body: "Mona Ali Hassan · cardiology follow-up", type: "visit", read: false, createdAt: "2026-06-27T08:00:00.000Z" },
 ];
 SYNTHETIC.conversations = [
   { id: "syn_conv_1", patientId: "user_patient_1", doctorId: "user_doctor_1", otherUserId: "user_doctor_1", otherName: "Dr. Karim Hassan", role: "doctor", updatedAt: "2026-06-25T12:00:00.000Z" },
@@ -564,198 +613,173 @@ SYNTHETIC.messages = [
   { id: "syn_msg_3", conversationId: "syn_conv_2", senderId: "user_doctor_2", text: "Please bring your inhaler to the next visit so we can check your technique.", sentAt: "2026-06-24T12:00:00.000Z" },
 ];
 
-const GUIDELINES = [
-  {
-    id: "kb_cpr_adult",
-    source: "AHA CPR & First Aid 2024 (paraphrased)",
-    section: "Adult CPR",
-    url: "https://cpr.heart.org/",
-    language: "en",
-    text: "If an adult is unresponsive and not breathing normally, call emergency services first. Place the heel of one hand on the center of the chest and the other hand on top. Push hard and fast, about 5 to 6 cm deep, at 100 to 120 compressions per minute. Let the chest return fully between compressions. Continue until help arrives or the person starts breathing normally.",
-    tags: ["cpr", "adult", "cardiac"],
-    version: "2024",
-  },
-  {
-    id: "kb_seizure",
-    source: "Red Cross First Aid 2024 (paraphrased)",
-    section: "Seizures",
-    url: "https://www.redcross.org/",
-    language: "en",
-    text: "During a seizure, protect the person from injury by clearing sharp or hard objects away. Cushion the head and do not hold the person down. Do not put anything in their mouth. Time the seizure. Call emergency services if it lasts longer than five minutes, if the person is injured, or if it is their first seizure.",
-    tags: ["seizure", "first-aid"],
-    version: "2024",
-  },
-  {
-    id: "kb_anaphylaxis",
-    source: "WHO Basic Emergency Care (paraphrased)",
-    section: "Anaphylaxis",
-    url: "https://www.who.int/",
-    language: "en",
-    text: "Signs of a severe allergic reaction include swelling of the face or throat, difficulty breathing, and a widespread rash. If an adrenaline auto-injector is available, use it as instructed and call emergency services immediately. Lay the person flat with legs raised unless they are struggling to breathe, in which case let them sit.",
-    tags: ["anaphylaxis", "allergy", "emergency"],
-    version: "2024",
-  },
-  {
-    id: "kb_cpr_adult_ar",
-    source: "AHA CPR & First Aid 2024 (ملخص مُعاد صياغته)",
-    section: "الإنعاش القلبي الرئوي للبالغين",
-    url: "https://cpr.heart.org/",
-    language: "ar",
-    text: "إذا كان الشخص فاقدًا للوعي ولا يتنفس بشكل طبيعي، اتصل بالإسعاف أولًا. ضع كف يدك في منتصف الصدر واليد الأخرى فوقها. اضغط بقوة وسرعة بعمق ٥ إلى ٦ سنتيمترات، بمعدل ١٠٠ إلى ١٢٠ ضغطة في الدقيقة. اسمح للصدر بالعودة بالكامل بين الضغطات. استمر حتى وصول المساعدة أو بدء التنفس الطبيعي.",
-    tags: ["cpr", "adult", "cardiac", "إنعاش"],
-    version: "2024",
-  },
-  {
-    id: "kb_seizure_ar",
-    source: "Red Cross First Aid 2024 (ملخص مُعاد صياغته)",
-    section: "التشنجات",
-    url: "https://www.redcross.org/",
-    language: "ar",
-    text: "أثناء التشنج، أبعد الأشياء الحادة والصلبة عن الشخص لحمايته من الإصابة. ضع وسادة تحت رأسه ولا تمنع حركته بالقوة. لا تضع أي شيء في فمه. احسب مدة التشنج. اتصل بالإسعاف إذا استمر أكثر من خمس دقائق، أو إذا أصيب الشخص، أو كانت هذه أول نوبة له.",
-    tags: ["seizure", "first-aid", "تشنجات"],
-    version: "2024",
-  },
-  {
-    id: "kb_anaphylaxis_ar",
-    source: "WHO Basic Emergency Care (ملخص مُعاد صياغته)",
-    section: "الحساسية المفرطة",
-    url: "https://www.who.int/",
-    language: "ar",
-    text: "تشمل علامات الحساسية المفرطة تورم الوجه أو الحلق وصعوبة التنفس وطفح جلدي واسع. إذا توفر حقن الأدرينالين التلقائي استخدمه حسب التعليمات واتصل بالإسعاف فورًا. اجعل الشخص مستلقيًا مع رفع الساقين، إلا إذا كان يجد صعوبة في التنفس فيترك في وضع الجلوس.",
-    tags: ["anaphylaxis", "allergy", "emergency", "حساسية"],
-    version: "2024",
-  },
-];
+for (const thread of SYNTHETIC.conversations) {
+  const latest = SYNTHETIC.messages.filter((m) => m.conversationId === thread.id).at(-1);
+  thread.lastMessage = latest.text;
+  thread.lastId = latest.id;
+  thread.updatedAt = latest.sentAt;
+  thread.unreadStaff = Number(latest.senderId === thread.patientId);
+  thread.unreadPatient = Number(latest.senderId !== thread.patientId);
+}
 
-function hashEmbed(text, dimensions = 64) {
-  const vector = new Array(dimensions).fill(0);
-  const tokens = String(text)
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0600-\u06FF]+/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-  tokens.forEach((token, index) => {
-    const digest = crypto.createHash("sha256").update(token).digest();
-    const bucket = digest.readUInt16LE(0) % dimensions;
-    const sign = digest[1] & 1 ? 1 : -1;
-    vector[bucket] += sign * (1 + (index % 3) * 0.1);
-  });
-  const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
-  return vector.map((value) => Number((value / norm).toFixed(6)));
+
+const refused = (message) => Object.assign(new Error(message), { code: "SEED_REFUSED" });
+
+function assertLocalTarget({ isProduction, persistence, authProvider }) {
+  if (isProduction || persistence !== "local" || authProvider !== "local") {
+    throw refused("Seed refused: only local storage and authentication outside production are supported.");
+  }
 }
 
 async function seed() {
-  const { getIdp } = await import("../src/auth/index.js");
-  const { getStore } = await import("../src/store/index.js");
+  const { env } = await import("../src/config/env.js");
+  assertLocalTarget(env);
+  const [{ getIdp }, { getStore }, { createEmergency, createNfc, emergencyLinks }, { requiresMfa }] =
+    await Promise.all([
+      import("../src/auth/index.js"),
+      import("../src/store/index.js"),
+      import("../src/services/token.service.js"),
+      import("../src/constants/auth.js"),
+    ]);
   const store = getStore();
   const idp = getIdp();
   const now = new Date();
+  const adminFixtures = buildAdminFixtures();
+  const users = [...SYNTHETIC.users, ...adminFixtures.users];
+  const { inspectSeedAudit, seedAdminAudit } = await import("./seed-admin-audit.mjs");
+  const addSyntheticHistory = await inspectSeedAudit(store);
   const report = { institutions: 0, users: 0, patients: 0, doctors: 0, pharmacies: 0, prescriptions: 0, records: 0, consents: 0, guidelineChunks: 0, skipped: 0 };
   const demoPatient = "user_patient_1";
 
-  for (const institution of SYNTHETIC.institutions) {
+  // Check every demo identity before doing any writes. Never repurpose an
+  // existing email or ID to grant seed roles or overwrite someone's password.
+  const identities = new Map();
+  for (const user of users) {
+    const [profile, authAtId, authAtEmail] = await Promise.all([
+      store.get("users", user.uid),
+      store.get("authUsers", user.uid),
+      idp.getUserByEmail(user.email),
+    ]);
+    if ((profile && (profile.email !== user.email || profile.role !== user.role || !authAtId))
+        || (authAtId && (authAtId.email !== user.email || (authAtId.claims?.role && authAtId.claims.role !== user.role)))
+        || (authAtEmail && authAtEmail.uid !== user.uid)) {
+      throw refused("Seed refused: an existing account conflicts with a demo identity. Use a fresh LOCAL_DATA_DIR.");
+    }
+    identities.set(user.uid, { profile, authAtId });
+  }
+
+  for (const institution of [...SYNTHETIC.institutions, ...adminFixtures.institutions]) {
     const existing = await store.get("institutions", institution.id);
     if (existing) { report.skipped += 1; continue; }
-    await store.set("institutions", institution.id, { ...institution, createdAt: now, updatedAt: now });
+    await store.set("institutions", institution.id, { createdAt: now, updatedAt: now, ...institution, ...organizationFixtureFields(institution) });
     report.institutions += 1;
   }
 
-  for (const user of SYNTHETIC.users) {
-    const existingProfile = await store.get("users", user.uid);
+  for (const user of users) {
+    const { profile: existingProfile, authAtId } = identities.get(user.uid);
     const { password, ...profile } = user;
     if (!existingProfile) {
-      try {
+      if (!authAtId) {
         await idp.createUser({ uid: user.uid, email: user.email, password, displayName: user.name });
-      } catch (error) {
-        if (error?.code !== "auth/email-already-exists") throw error;
       }
-      const authUser = await idp.getUserByEmail(user.email);
-      await idp.setCustomUserClaims(authUser.uid, { role: user.role });
-      await store.set("users", authUser.uid, {
-        ...profile,
+      if (!authAtId?.claims?.role) await idp.setCustomUserClaims(user.uid, { role: user.role });
+      if (user.status === "inactive") await store.update("authUsers", user.uid, { disabled: true });
+      await store.set("users", user.uid, {
         status: "active",
+        createdAt: now, updatedAt: now,
+        ...profile,
+        ...(user.uid === "user_hospital_admin" ? { organizationAdmin: true } : {}),
         emailVerified: true,
-        mfaEnabled: requiresMfa(user.role),
+        mfaEnabled: env.mfaEnabled && user.status !== "inactive" && requiresMfa(user.role),
         emergencyContact:
           user.role === "patient"
             ? { name: "Family Contact", phone: "01000000001", relationship: "family" }
             : undefined,
-        createdAt: now,
-        updatedAt: now,
       });
       report.users += 1;
     } else {
-      if (user.institutionId && existingProfile.institutionId !== user.institutionId) {
-        await store.update("users", user.uid, { institutionId: user.institutionId, updatedAt: now });
-      } else report.skipped += 1;
+      report.skipped += 1;
     }
   }
 
-  // Seed real TOTP credentials for staff so their seeded `mfaEnabled` flag is
-  // true in the backend, not just a UI claim, and demo runs can authenticate.
-  for (const user of SYNTHETIC.users.filter((u) => requiresMfa(u.role))) {
-    if (await store.get("userMfa", user.uid)) { report.skipped += 1; continue; }
-    await store.set("userMfa", user.uid, {
-      userId: user.uid, secret: generateSecret(), enabled: true,
-      createdAt: now, updatedAt: now,
-    });
-    report.mfa = (report.mfa || 0) + 1;
+  // Only deliberate local MFA-on runs enroll fixtures. Never rotate factors.
+  if (env.mfaEnabled) {
+    const { generateSecret } = await import("otplib");
+    for (const user of users.filter((u) => u.status !== "inactive" && requiresMfa(u.role))) {
+      if (await store.get("userMfa", user.uid)) { report.skipped += 1; continue; }
+      await store.set("userMfa", user.uid, {
+        userId: user.uid, secret: generateSecret(), enabled: true,
+        createdAt: now, updatedAt: now,
+      });
+      report.mfa = (report.mfa || 0) + 1;
+    }
   }
 
-  for (const patient of SYNTHETIC.patients) {
+  for (const patient of [...SYNTHETIC.patients, ...adminFixtures.patients]) {
     const existing = await store.get("patients", patient.uid);
     if (existing) { report.skipped += 1; continue; }
     await store.set("patients", patient.uid, {
+      createdAt: now, updatedAt: now,
       ...patient,
       emergencyContacts: [{ name: "Family Contact", phone: "01000000001", relationship: "family" }],
-      createdAt: now,
-      updatedAt: now,
     });
     report.patients += 1;
   }
 
-  for (const doctor of SYNTHETIC.doctors) {
+  for (const doctor of [...SYNTHETIC.doctors, ...adminFixtures.doctors]) {
     const existing = await store.get("doctors", doctor.uid);
     if (existing) { report.skipped += 1; continue; }
-    await store.set("doctors", doctor.uid, { ...doctor, createdAt: now, updatedAt: now });
+    await store.set("doctors", doctor.uid, { createdAt: now, updatedAt: now,
+      ...(doctor.uid === "user_doctor_1" ? { departmentId: "demo8_dept_alx_1" } : {}), ...doctor });
     report.doctors += 1;
   }
 
   for (const pharmacy of SYNTHETIC.pharmacies) {
     const existing = await store.get("pharmacies", pharmacy.id);
     if (existing) { report.skipped += 1; continue; }
-    await store.set("pharmacies", pharmacy.id, { ...pharmacy, createdAt: now, updatedAt: now });
+    await store.set("pharmacies", pharmacy.id, { ...pharmacy, ...organizationFixtureFields(pharmacy), createdAt: now, updatedAt: now });
     report.pharmacies += 1;
   }
 
-  for (const prescription of SYNTHETIC.prescriptions) {
-    const existing = await store.get("prescriptions", prescription.id);
+  const assignedPharmacy = SYNTHETIC.pharmacies.find((pharmacy) => pharmacy.id === "pharm_medica");
+  for (const row of SYNTHETIC.prescriptions) {
+    const existing = await store.get("prescriptions", row.id);
     if (existing) { report.skipped += 1; continue; }
-    await store.set("prescriptions", prescription.id, {
-      ...prescription,
-      doctorName: SYNTHETIC.users.find((u) => u.uid === prescription.doctorId)?.name || "OneMed clinician",
-      patientName: SYNTHETIC.users.find((u) => u.uid === prescription.patientId)?.name || prescription.patientId,
-      status: prescription.status || "confirmed",
-      extractionStatus: "confirmed",
-      orderStatus: prescription.orderStatus || null,
-      date: prescription.date || now,
+    const pharmacyId = row.orderStatus ? assignedPharmacy.id : null;
+    const assignmentId = pharmacyId ? "demo_assignment_" + row.id : null;
+    const thread = assignmentId ? orderConversation({
+      id: "demo_order_chat_" + row.id, orderId: row.id, assignmentId, pharmacyId, patientId: row.patientId, now,
+    }) : null;
+    const prescription = {
+      ...row,
+      doctorName: SYNTHETIC.users.find((u) => u.uid === row.doctorId)?.name || "OneMed clinician",
+      patientName: SYNTHETIC.users.find((u) => u.uid === row.patientId)?.name || "Patient",
+      status: PRESCRIPTION_STATUS.CONFIRMED,
+      extractionStatus: EXTRACTION_STATUS.CONFIRMED,
+      source: "manual",
+      pharmacyId,
+      pharmacyName: pharmacyId ? assignedPharmacy.name : null,
+      currentAssignmentId: assignmentId,
+      conversationId: thread?.id ?? null,
+      orderStatus: row.orderStatus ?? null,
+      date: row.date || now,
       createdAt: now,
       updatedAt: now,
-    });
-    report.prescriptions += 1;
-  }
-  const fulfilledId = "rx_demo_fulfilled";
-  if (!(await store.get("prescriptions", fulfilledId))) {
-    const link = await createFulfillment({ prescriptionId: fulfilledId, patientId: demoPatient });
-    await store.set("prescriptions", fulfilledId, {
-      id: fulfilledId, doctorId: "user_doctor_1", patientId: demoPatient,
-      doctorName: "Dr. Karim Hassan", patientName: "Mona Ali Hassan",
-      diagnosis: "Routine follow-up", status: "confirmed", extractionStatus: "confirmed",
-      items: [{ name: "Metformin", dosage: "500mg", frequency: "BID", duration: "30 days" }],
-      linkToken: link.token, linkExpiresAt: link.expiresAt, pharmacyId: "pharm_medica",
-      pharmacyName: "MediCare Plus Pharmacy", orderStatus: "completed",
-      whatsappUrl: "https://wa.me/01098765432", createdAt: now, updatedAt: now,
-    });
+    };
+    if (!thread) await store.set("prescriptions", row.id, prescription);
+    else {
+      const assignment = {
+        orderId: row.id, patientId: row.patientId, pharmacyId, conversationId: thread.id,
+        state: ASSIGNMENT_STATE.CURRENT, orderStatus: row.orderStatus, assignedAt: now, updatedAt: now,
+      };
+      await store.patchTogether([
+        ["prescriptions", row.id], ["pharmacyAssignments", assignmentId], ["conversations", thread.id],
+      ], (current, priorAssignment, priorThread) => {
+        if (current) return [null, null, null];
+        if (priorAssignment || priorThread) throw refused("Seed refused: order fixture IDs conflict. Use a fresh LOCAL_DATA_DIR.");
+        return [prescription, assignment, thread.data];
+      });
+    }
     report.prescriptions += 1;
   }
 
@@ -789,72 +813,82 @@ async function seed() {
     }
   }
 
-  for (const chunk of GUIDELINES) {
-    const existing = await store.get("guidelineChunks", chunk.id);
+  // Write additive, deterministic non-secret rows in bounded local batches. Never overwrite edits.
+  const additionalRows = [...adminFixtures.rows, ...buildDashboardFixtures()];
+  for (let offset = 0; offset < additionalRows.length; offset += 80) {
+    const batch = additionalRows.slice(offset, offset + 80);
+    await store.patchTogether(batch.map(([collection, id]) => [collection, id]), (...existing) =>
+      batch.map(([collection, , row], i) => {
+        if (existing[i]) { report.skipped += 1; return null; }
+        report[collection] = (report[collection] || 0) + 1;
+        return row;
+      }));
+  }
+
+  const { offlineEmbedding } = await import("../src/services/llm.service.js");
+  const guidelineRows = await prepareGuidelineRows(
+    FIRST_AID_GUIDELINES, { model: "offline-256", dimensions: 256 },
+    async (texts) => texts.map(offlineEmbedding),
+  );
+  for (const row of guidelineRows) {
+    const existing = await store.get("guidelineChunks", row.id);
     if (existing) { report.skipped += 1; continue; }
-    await store.set("guidelineChunks", chunk.id, {
-      ...chunk,
-      embedding: hashEmbed(chunk.text),
-      createdAt: now,
-    });
+    await store.set("guidelineChunks", row.id, { ...row, createdAt: now });
     report.guidelineChunks += 1;
   }
 
-  // Signed artifacts for the synthetic cohort: an emergency QR and an NFC
-  // wristband. Tokens are printed once here; only hashes are stored.
-  const existingQr = await store.get("emergencyQr", "demo_emergency_qr");
-  if (!existingQr) {
-    const emergency = await createEmergency({ patientId: demoPatient, issuedBy: "system" });
-    await store.set("emergencyQr", "demo_emergency_qr", { ...(await store.get("emergencyQr", emergency.record.id)), demoToken: emergency.token });
-    console.log(`Synthetic emergency page: ${emergency.url}`);
+  // Seed each capability once. Never persist or print the bearer string.
+  const currentLinks = await emergencyLinks(demoPatient);
+  if (!currentLinks.qr) {
+    await createEmergency({ patientId: demoPatient, issuedBy: "system" });
     report.emergencyQr = 1;
   }
-  const nfc = await findOrCreateNfc(store, demoPatient);
-  if (nfc) report.nfc = 1;
-  const noteId = "demo_notification_1";
-  if (!(await store.get("notifications", noteId))) {
-    await store.set("notifications", noteId, {
-      id: noteId, userId: demoPatient, title: "New lab result available", body: "HbA1c and lipid panel", type: "lab",
-      read: false, createdAt: now,
-    });
-    report.notifications = 1;
+  if (!currentLinks.nfc) {
+    await createNfc({ patientId: demoPatient, issuedBy: "system" });
+    report.nfc = 1;
   }
 
+  // Additional active links use the real token service and never persist/print raw capabilities.
+  // A deliberate revocation in an existing local dataset is not overwritten.
+  for (const patientId of adminFixtures.wearablePatients) {
+    if (await store.get("wearableAccess", patientId)) continue;
+    await createEmergency({ patientId, issuedBy: "system" });
+    report.adminWearables = (report.adminWearables || 0) + 1;
+  }
+  // Do not inject historical observations into a non-empty log.
+  if (addSyntheticHistory) report.accessLog = await seedAdminAudit(store, adminFixtures.audit);
+  const invites = await seedAdminInvitation(store, idp);
+  if (invites) report.accountInvites = invites;
   return report;
-}
-
-async function findOrCreateNfc(store, patientId) {
-  const existing = await store.get("nfcTokens", "demo_nfc");
-  if (existing) return existing;
-  const created = await createNfc({ patientId, nfcUid: "NTAG424-SYNTHETIC", issuedBy: "system" });
-  await store.set("nfcTokens", "demo_nfc", { ...(await store.get("nfcTokens", created.record.id)), demoToken: created.token });
-  console.log(`Synthetic NFC landing: ${created.url}`);
-  return created.record;
-}
-
-function printCredentials() {
-  console.log("\nSynthetic accounts (local evaluation only — change or remove before any real deployment):");
-  for (const user of SYNTHETIC.users) {
-    console.log(`  ${user.role.padEnd(15)} ${user.email.padEnd(32)} ${user.password}`);
-  }
-  console.log("\nMedical staff must enroll TOTP MFA on first login (authenticator app).");
-  console.log("Patient accounts can log in immediately.\n");
 }
 
 async function main() {
   try {
+    if (process.argv.length > 2) {
+      throw refused("Seed refused: cloud seeding and target overrides are not supported.");
+    }
+    await import("dotenv/config");
+    const target = {
+      isProduction: process.env.NODE_ENV?.trim().toLowerCase() === "production",
+      persistence: process.env.PERSISTENCE?.trim() || "local",
+      authProvider: process.env.AUTH_PROVIDER?.trim() || "local",
+    };
+    assertLocalTarget(target);
+    // Do not infer cloud adapters from credentials/emulator variables.
+    process.env.PERSISTENCE = target.persistence;
+    process.env.AUTH_PROVIDER = target.authProvider;
     const report = await seed();
     console.log("Seed complete:", report);
-    printCredentials();
-    process.exit(0);
   } catch (error) {
-    console.error("Seed failed:", error);
-    process.exit(1);
+    console.error(error.code === "SEED_REFUSED"
+      ? error.message
+      : "Seed failed. Check local storage, local authentication and development mode.");
+    process.exitCode = 1;
   }
 }
 
 const isDirectRun = process.argv[1] && process.argv[1].replace(/\\/g, "/").endsWith("/scripts/seed.mjs");
 if (isDirectRun) main();
 
-export { SYNTHETIC, GUIDELINES, hashEmbed, seed };
+export { SYNTHETIC, seed };
 export default main;

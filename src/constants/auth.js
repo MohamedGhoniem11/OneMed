@@ -1,5 +1,9 @@
 import { STAFF_ROLES } from "./roles.js";
 
+// Sign-in stays blocked in this state; the existing authorized reset workflow
+// may resolve an uncertain self-service provider write for non-admin accounts.
+export const PASSWORD_CHANGE_RECOVERY_REQUIRED = "password_change_recovery_required";
+
 /**
  * Roles that must enroll and use TOTP MFA (R3, OQ14).
  * Pharmacy is a partner-facing role, not clinical staff, so it is optional.

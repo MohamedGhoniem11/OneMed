@@ -1,0 +1,87 @@
+import { useTranslation } from 'react-i18next';
+
+const en = {
+  medications: 'Medication timeline',
+  scrollTimeline: 'Scroll sideways to see more of the timeline, or use the table.',
+  medicationIntro: 'Only documented treatment dates are plotted. A pharmacy order is not evidence that a medicine was taken.',
+  active: 'Active in the record', past: 'Past in the record',
+  course: 'Documented dates', open: 'No end date recorded',
+  openNote: 'A dashed bar continues to this dashboard date only. It does not record an end date, treatment length, or adherence.',
+  periodNote: 'Bars show the portion in the selected period. The table shows the documented dates.',
+  unplotted: 'Dates or recorded course status are incomplete for {{count}} medication entries. They are not placed on the timeline.',
+  noCourse: 'No medication courses with plottable dates in this period.',
+  prescriptions: 'View prescriptions',
+  table: 'View medication table', chart: 'View medication timeline',
+  medicine: 'Medicine', dose: 'Recorded dose', start: 'Recorded start', end: 'Recorded end',
+  recordedStatus: 'Recorded status', span: 'Documented span', days: '{{count}} calendar days',
+  inclusive: 'Calendar days count both documented dates. This is not evidence of use.',
+  conditions: 'Conditions and allergies', condition: 'Conditions', allergy: 'Allergies',
+  conditionNote: 'Only a status or severity recorded in your source data is shown.',
+  stable: 'Stable (recorded)', monitor: 'To monitor (recorded)', critical: 'Critical (recorded)',
+  other: 'Other recorded severity', unknown: 'Not recorded',
+  noConditions: 'No conditions recorded.', noAllergies: 'No allergies recorded.',
+  timeline: 'Imaging and visits timeline', imaging: 'Imaging', visit: 'Visit', noTimeline: 'No dated imaging or visits in this period.',
+  unknownTimeline: 'Imaging and visits with no recorded date', noModality: 'Modality not recorded',
+  openRecord: 'Open source record', unnamed: 'Untitled record',
+  partial: 'This limited read may not include every record.',
+  medicationPartial: 'This limited read may not include every documented course.',
+  loading: 'Loading…', retry: 'Retry',
+  medError: 'Could not load medication courses.', profileError: 'Could not load conditions and allergies.',
+  timelineError: 'Could not load imaging and visits.',
+  exportTitle: 'Download your medical history',
+  exportIntro: 'These downloads contain the server’s authorized history report, not the selected chart or period. Keep the files private.',
+  pdf: 'Download history PDF', fhir: 'Download history FHIR JSON',
+  candidate: 'FHIR JSON includes only the supported data subset. Full profile conformance has not been verified.',
+  pdfNote: 'The current PDF is an English report. Arabic rendering in the file has not been verified.',
+  exportOk: 'Download started.', exportError: 'Could not download this report. Try again.',
+};
+type Copy = Record<keyof typeof en, string>;
+const ar: Copy = {
+  scrollTimeline: 'مرّر أفقيًا لعرض المزيد من الخط الزمني، أو استخدم الجدول.',
+  medications: 'الجدول الزمني للأدوية',
+  medicationIntro: 'تُعرض تواريخ العلاج الموثّقة فقط. لا يدلّ طلب الصيدلية على تناول الدواء.',
+  active: 'مستمر وفق السجل', past: 'سابق وفق السجل',
+  course: 'التواريخ الموثّقة', open: 'لم يُسجَّل تاريخ انتهاء',
+  openNote: 'يمتد الخط المتقطع حتى تاريخ عرض اللوحة فقط. ولا يمثّل تاريخ انتهاء أو مدة العلاج أو الالتزام به.',
+  periodNote: 'تعرض الأشرطة الجزء الواقع ضمن الفترة المحددة. ويعرض الجدول التواريخ الموثّقة.',
+  unplotted: 'تواريخ العلاج أو حالته المسجلة غير مكتملة لعدد {{count}} من الأدوية، فلم تظهر في المخطط.',
+  noCourse: 'لا توجد في هذه الفترة تواريخ أدوية يمكن عرضها في الجدول الزمني.',
+  prescriptions: 'عرض الروشتات',
+  table: 'عرض جدول الأدوية', chart: 'عرض الجدول الزمني للأدوية',
+  medicine: 'الدواء', dose: 'الجرعة المسجّلة', start: 'البداية المسجّلة', end: 'النهاية المسجّلة',
+  recordedStatus: 'الحالة المسجّلة', span: 'الفترة الموثّقة', days: '{{count}} يوم حسب التقويم',
+  inclusive: 'يشمل الحساب يومي البداية والنهاية الموثّقين. ولا يدلّ ذلك على تناول الدواء.',
+  conditions: 'الحالات الصحية والحساسية', condition: 'الحالات الصحية', allergy: 'الحساسية',
+  conditionNote: 'نعرض فقط الحالة أو درجة الشدة المذكورة في بيانات المصدر.',
+  stable: 'مستقرة وفق السجل', monitor: 'تحتاج إلى متابعة وفق السجل', critical: 'حرجة وفق السجل',
+  other: 'درجة شدة أخرى مسجّلة', unknown: 'غير مسجّل',
+  noConditions: 'لا توجد حالات صحية مسجّلة.', noAllergies: 'لا توجد حساسية مسجّلة.',
+  timeline: 'الجدول الزمني للتصوير والزيارات', imaging: 'تصوير', visit: 'زيارة',
+  noTimeline: 'لا توجد زيارات أو فحوص تصوير بتاريخ مسجّل في هذه الفترة.',
+  unknownTimeline: 'زيارات وفحوص تصوير دون تاريخ مسجّل', noModality: 'نوع التصوير غير مسجّل',
+  openRecord: 'فتح السجل الأصلي', unnamed: 'سجل بلا عنوان',
+  partial: 'قد لا تشمل هذه القراءة المحدودة بعض السجلات القديمة.',
+  medicationPartial: 'قد لا تشمل هذه القراءة المحدودة كل الفترات العلاجية الموثقة.',
+  loading: 'جارٍ التحميل…', retry: 'إعادة المحاولة',
+  medError: 'تعذّر تحميل فترات العلاج الدوائي.', profileError: 'تعذّر تحميل الحالات الصحية والحساسية.',
+  timelineError: 'تعذّر تحميل فحوص التصوير والزيارات.',
+  exportTitle: 'تنزيل تاريخك الطبي',
+  exportIntro: 'تحتوي الملفات على تقرير التاريخ الطبي المصرّح به من الخادم، وليس على الرسم أو الفترة المحددة. احفظ الملفات في مكان خاص.',
+  pdf: 'تنزيل التاريخ الطبي PDF', fhir: 'تنزيل التاريخ الطبي FHIR JSON',
+  candidate: 'يتضمن ملف FHIR JSON البيانات المدعومة فقط. لم يُتحقق من توافقه مع ملف تعريف كامل.',
+  pdfNote: 'تقرير PDF الحالي باللغة الإنجليزية. لم يُتحقق من عرض العربية داخل الملف.',
+  exportOk: 'بدأ التنزيل.', exportError: 'تعذّر تنزيل هذا التقرير. حاول مرة أخرى.',
+};
+export function usePatientExtraCopy() {
+  const { i18n } = useTranslation();
+  const language = i18n.language.startsWith('ar') ? 'ar' : 'en';
+  const w = language === 'ar' ? ar : en;
+  const numbers = new Intl.NumberFormat(language);
+  const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'UTC' });
+  return {
+    w, language,
+    countText: (pattern: string, count: number) => pattern.replace('{{count}}', numbers.format(count)),
+    showDate: (value: number | null) => value === null ? w.unknown : date.format(value),
+    number: (value: number) => numbers.format(value),
+  };
+}

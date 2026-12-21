@@ -1,6 +1,7 @@
 import request from "supertest";
 import { beforeAll, describe, expect, it } from "vitest";
 import app from "../../src/app.js";
+import { auditReference } from "../../src/services/audit.service.js";
 import { createSession } from "../../src/services/session.service.js";
 import { getStore } from "../../src/store/index.js";
 
@@ -51,12 +52,20 @@ describe("Authorization matrix and security regressions", () => {
     await api.post("/api/consents/authz_consent/revoke").set(bearer(patient)).send({ reason: "done" }).expect(200);
   });
 
-  it("a pharmacy cannot edit another pharmacy's profile", async () => {
-    await api.patch("/api/pharmacy/profile").set(bearer(pharmacy)).send({ id: "pharm_other", name: "Renamed Pharmacy", whatsapp: "01099999999" }).expect(200);
-    const other = await getStore().get("pharmacies", "pharm_other");
-    expect(other.name).toBe("Other Pharmacy");
-    const own = await getStore().get("pharmacies", "pharm_authz");
-    expect(own.name).toBe("Renamed Pharmacy");
+  it("a pharmacy can edit ordinary own profile fields but not another pharmacy's profile", async () => {
+    const store = getStore();
+    const own = await store.get("pharmacies", "pharm_authz");
+    const other = await store.get("pharmacies", "pharm_other");
+    await api.patch("/api/pharmacy/profile").set(bearer(pharmacy))
+      .send({ id: other.id, address: "Synthetic relocation" }).expect(403);
+    expect(await store.get("pharmacies", own.id)).toEqual(own);
+    expect(await store.get("pharmacies", other.id)).toEqual(other);
+
+    const changed = await api.patch("/api/pharmacy/profile").set(bearer(pharmacy))
+      .send({ id: own.id, address: "Synthetic updated address" }).expect(200);
+    expect(changed.body).toMatchObject({ id: own.id, name: own.name, address: "Synthetic updated address" });
+    expect(changed.body).not.toHaveProperty("whatsapp");
+    expect(changed.body).not.toHaveProperty("rating");
   });
 
   it("a patient cannot generate the population report", async () => {
@@ -81,26 +90,38 @@ describe("Authorization matrix and security regressions", () => {
   });
 
   it("unaffiliated staff cannot fall back to another tenant", async () => {
-    const hospital = await createSession({ id: "authz_hospital", role: "hospital_admin", email: "h@authz.test" }, { mfa: true });
+    const hospitalProfile = { id: "authz_hospital", role: "hospital_admin", email: "h@authz.test", status: "active" };
+    const pharmacyProfile = { id: "authz_pharmacy_unlinked", role: "pharmacy", email: "ph2@authz.test", status: "active" };
+    await getStore().set("users", hospitalProfile.id, hospitalProfile);
+    await getStore().set("users", pharmacyProfile.id, pharmacyProfile);
+    const hospital = await createSession(hospitalProfile, { mfa: true });
     await api.get("/api/users").set(bearer(hospital.accessToken)).expect(403);
-    const pharmacy = await createSession({ id: "authz_pharmacy_unlinked", role: "pharmacy", email: "ph2@authz.test" }, { mfa: true });
-    await api.get("/api/pharmacy/profile").set(bearer(pharmacy.accessToken)).expect(404);
+    const pharmacy = await createSession(pharmacyProfile, { mfa: true });
+    await api.get("/api/pharmacy/profile").set(bearer(pharmacy.accessToken)).expect(403);
   });
 
-  it("audits record reads with user, patient and IP metadata", async () => {
+  it("audits record reads using pseudonymous actors, subjects and static route metadata", async () => {
     await getStore().set("consents", "authz_audit_consent", {
       patientId: P, granteeType: "doctor", granteeId: D, scope: ["records"], status: "active", grantedAt: new Date(),
     });
-    await api.get(`/api/patients/${P}/records`).set(bearer(doctor)).expect(200);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const { items } = await getStore().query("accessLog", {
-      where: [{ field: "patientId", op: "==", value: P }], limit: 50,
+    await api.get("/api/patients/" + P + "/records").set(bearer(doctor)).expect(200);
+    await expect.poll(async () => {
+      const { items } = await getStore().query("accessLog", {
+        where: [{ field: "patientId", op: "==", value: auditReference("patient", P) }], limit: 50,
+      });
+      return items.find((entry) => entry.metadata?.path === "/api/patients/:id/records"
+        && entry.actorId === auditReference("actor", D));
+    }).toMatchObject({
+      actorRole: "doctor", metadata: { method: "GET", path: "/api/patients/:id/records", status: 200 },
     });
-    const read = items.find((entry) => entry.action?.startsWith("get_") && entry.actorId === D);
-    expect(read).toBeTruthy();
-    expect(read.metadata?.path).toContain("/patients/");
-    expect(read.metadata?.path).not.toContain("token=");
-    expect(typeof read.ip).toBe("string");
+    const { items } = await getStore().query("accessLog", {
+      where: [{ field: "patientId", op: "==", value: auditReference("patient", P) }], limit: 50,
+    });
+    const read = items.find((entry) => entry.metadata?.path === "/api/patients/:id/records");
+    expect(read.ip).toBeUndefined();
+    expect(JSON.stringify(read)).not.toContain(P);
+    expect(JSON.stringify(read)).not.toContain(D);
+    expect(JSON.stringify(read)).not.toContain(doctor);
   });
 
   it("lab staff cannot mint an NFC token for a patient", async () => {
@@ -115,12 +136,11 @@ describe("Authorization matrix and security regressions", () => {
   });
 
   it("CSV exports neutralise spreadsheet formulas", async () => {
-    await getStore().set("patients", "authz_formula", { id: "authz_formula", name: "Formula Patient" });
     await getStore().set("records", "authz_formula_rec", {
-      id: "authz_formula_rec", patientId: "authz_formula", type: "lab", title: "Test",
+      id: "authz_formula_rec", patientId: P, type: "lab", title: "Test",
       institutionId: "=HYPERLINK(\"http://evil\")", data: { hba1c: 7 }, observedAt: "2026-01-01",
     });
-    const res = await api.get("/api/reports/labs?patientId=authz_formula&format=csv").set(bearer(admin)).expect(200);
+    const res = await api.get(`/api/reports/labs?patientId=${P}&format=csv`).set(bearer(patient)).expect(200);
     expect(res.text).toContain("'=HYPERLINK");
     expect(res.text).not.toMatch(/,=HYPERLINK/);
   });

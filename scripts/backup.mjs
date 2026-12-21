@@ -7,11 +7,13 @@ import { env } from "../src/config/env.js";
 import { encryptBytes, getUploadKey } from "../src/services/file-storage.service.js";
 
 export const COLLECTIONS = [
-  "users", "patients", "doctors", "pharmacies", "institutions", "records", "prescriptions",
-  "consents", "emergencyQr", "nfcTokens", "connectionTokens", "fulfillmentLinks",
+  "users", "patients", "doctors", "pharmacies", "institutions", "records", "medicationCourses", "prescriptions", "pharmacyAssignments",
+  "consents", "wearableAccess", "emergencyQr", "nfcTokens", "connectionTokens", "fulfillmentLinks",
   "accessLog", "notifications", "conversations", "messages", "uploads", "credits",
-  "creditsLedger", "guidelineChunks", "deletionRequests", "userMfa", "authSessions",
+  "creditsLedger", "guidelineChunks", "deletionRequests", "userMfa", "authLoginPins", "authStaffPasskeys", "authSessions",
   "otpChallenges", "deviceTokens", "aiIssues", "emergencyOverrides",
+  "hospitalDepartments", "hospitalEnrollments", "hospitalCareRelationships", "accountDoctorLicenses",
+  // New one-time invitation and recovery documents are deliberately not backed up.
 ];
 
 export async function createBackup() {
@@ -19,7 +21,8 @@ export async function createBackup() {
   const data = { version: 1, createdAt: new Date().toISOString(), collections: {} };
   for (const name of COLLECTIONS) {
     const { items } = await store.query(name, { limit: 10000 });
-    data.collections[name] = items;
+    // Restore the verifier and durable rate limit, never a pending sign-in.
+    data.collections[name] = name === "authLoginPins" ? items.map(row => ({ ...row, nonce: null })) : items;
   }
   const encrypted = encryptBytes(Buffer.from(JSON.stringify(data), "utf8"));
   return {

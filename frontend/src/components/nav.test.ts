@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { navByRole, roleHome, searchTarget, roleLabelKey, navItemsFor } from './nav';
+import { navByRole, roleHome, searchTarget, roleLabelKey, navItemsFor, sectionForPath } from './nav';
 
 describe('role navigation map', () => {
   it('covers all six roles with unique in-app routes', () => {
@@ -13,9 +13,23 @@ describe('role navigation map', () => {
     }
   });
 
-  it('adds a shared notifications route once for quick navigation', () => {
-    const items = navItemsFor('patient');
-    expect(items.filter(i => i.to === '/app/notifications')).toHaveLength(1);
+  it('keeps the hospital and platform management screens in separate role menus', () => {
+    expect(navByRole.hospital_admin.map(item => item.to)).toEqual([
+      '/app/hospital', '/app/hospital/doctors', '/app/hospital/patients', '/app/hospital/departments',
+      '/app/hospital/staff', '/app/hospital/audit', '/app/hospital/settings',
+    ]);
+    expect(navByRole.admin.map(item => item.to)).toEqual([
+      '/app/admin', '/app/admin/organizations', '/app/admin/users', '/app/admin/audit', '/app/admin/integrations',
+    ]);
+    expect(navByRole.patient.some(item => /^\/app\/(admin|hospital)/.test(item.to))).toBe(false);
+  });
+
+  it('shows one canonical Notifications item per role without dropping the shared route title', () => {
+    expect(navItemsFor('patient').filter(item => item.label === 'notifications').map(item => item.to))
+      .toEqual(['/app/patient/notifications']);
+    expect(navItemsFor('doctor').filter(item => item.label === 'notifications').map(item => item.to))
+      .toEqual(['/app/notifications']);
+    expect(sectionForPath('patient', '/app/notifications')).toEqual({ titleKey: 'notifications', backTo: null });
     expect(roleLabelKey('lab_staff')).toBe('labStaff');
   });
 });

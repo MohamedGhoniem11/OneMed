@@ -1,11 +1,11 @@
 import { getStore } from "../store/index.js";
 import { parseLimit } from "../utils/query.js";
 import { httpError } from "../utils/http-error.js";
-import { allowedPatientsFor, isSelfOrAdminUser } from "./consent.service.js";
+import { authorizedPatientGroups } from "../middleware/consent.js";
+import { allowedPatientsFor } from "./consent.service.js";
 import { auditRequest } from "./audit.service.js";
 
 const COLLECTION = "patients";
-const RECORDS = "records";
 const PRESCRIPTIONS = "prescriptions";
 
 export async function getPatient(id) {
@@ -19,34 +19,44 @@ export async function getPatient(id) {
   };
 }
 
-/** Search patients by name, National ID, phone or UID, filtered by consent. */
+/** Return only consenting patients, with a matching-only lab projection. */
 export async function searchPatients(req, query, limit = 20) {
-  const { items } = await getStore().query(COLLECTION, {
-    orderBy: [{ field: "createdAt", direction: "desc" }],
-    limit: 200,
-  });
-  const users = await getStore().getMany("users", items.map((p) => p.id));
-  const nameFor = new Map(users.map((u, i) => [items[i]?.id, u?.name || ""]));
+  const { direct, hospital } = await authorizedPatientGroups(req, { allowLab: true, allowHospital: true });
+  // Rx-only and assigned-hospital recipients may be matched by name, never
+  // searched by national ID/phone or exposed with a full patient profile.
+  const rx = req.user.role === "doctor" ? await allowedPatientsFor("doctor", req.user.uid, "prescriptions") : [];
+  const ids = [...new Set([...direct, ...hospital, ...rx])];
+  if (!ids.length) return [];
+  const store = getStore();
+  const [patients, users] = await Promise.all([store.getMany(COLLECTION, ids), store.getMany("users", ids)]);
   const needle = String(query || "").trim().toLowerCase();
-  const matches = items.filter((p) => {
-    if (!needle) return true;
-    return [p.id, p.name, nameFor.get(p.id), p.nationalId, p.phone]
-      .some((value) => String(value || "").toLowerCase().includes(needle));
-  });
-  const allowed = await allowedPatientsFor(req, "records");
-  const visible = matches
-    .filter((p) => isSelfOrAdminUser(req, p.id) || allowed === null || allowed.has(p.id))
-    .map((p) => ({ ...p, name: p.name || nameFor.get(p.id) || null }));
-  return visible.slice(0, parseLimit(limit));
+  const lab = req.user.role === "lab_staff";
+  return patients.flatMap((patient, index) => {
+    if (!patient) return [];
+    const { id, nationalId, phone, dateOfBirth, gender, city, bloodGroup, allergies, chronicDiseases } = patient;
+    const name = patient.name || users[index]?.name || null;
+    const limited = lab || !direct.has(id);
+    const matchFields = limited ? [name] : [name, nationalId, phone];
+    if (needle && !matchFields.some((value) => String(value || "").toLowerCase().includes(needle))) return [];
+    return [limited
+      ? { id, name }
+      : { id, name, nationalId, phone, dateOfBirth, gender, city, bloodGroup, allergies: allergies || [], chronicDiseases: chronicDiseases || [] }];
+  }).slice(0, parseLimit(limit));
 }
 
-/** Records an EDP deletion request; the purge job completes it within 30 days. */
-export async function requestDeletion(patientId, reason = "") {
+/** Queue an account erasure request without retaining a free-form rationale. */
+export async function requestDeletion(patientId) {
+  const store = getStore();
+  if (!await store.get(COLLECTION, patientId)) throw httpError(404, "Patient not found");
+  const { items } = await store.query("deletionRequests", {
+    where: [{ field: "patientId", op: "==", value: patientId }, { field: "status", op: "in", value: ["pending", "processing"] }],
+    limit: 1,
+  });
+  if (items[0]) return items[0];
   const now = new Date();
   const dueAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-  return getStore().add("deletionRequests", {
+  return store.add("deletionRequests", {
     patientId,
-    reason: String(reason).slice(0, 1000),
     status: "pending",
     requestedAt: now,
     dueAt,
@@ -87,20 +97,9 @@ export async function emergencyOverride(req, patientId, { reason, ttlMinutes = 1
   };
 }
 
-export async function listPatientRecords(patientId, { type, limit, startAfter } = {}) {
-  const where = [{ field: "patientId", op: "==", value: patientId }];
-  if (type) where.push({ field: "type", op: "==", value: type });
-  return getStore().query(RECORDS, {
-    where,
-    orderBy: [{ field: "observedAt", direction: "desc" }],
-    limit: parseLimit(limit),
-    startAfter,
-  });
-}
-
 export async function listPatientPrescriptions(patientId, { limit, startAfter } = {}) {
   return getStore().query(PRESCRIPTIONS, {
-    where: [{ field: "patientId", op: "==", value: patientId }],
+    where: [{ field: "patientId", op: "==", value: patientId }, { field: "status", op: "==", value: "confirmed" }],
     orderBy: [{ field: "createdAt", direction: "desc" }],
     limit: parseLimit(limit),
     startAfter,

@@ -1,16 +1,21 @@
 import request from "supertest";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../src/app.js";
 import { createSession } from "../../src/services/session.service.js";
 import { auditInternals, appendAudit, verifyChain } from "../../src/services/audit.service.js";
 import { getStore } from "../../src/store/index.js";
+
+vi.hoisted(() => {
+  process.env.MFA_ENABLED = "true";
+  process.env.AUTH_OTP_DEV_DELIVERY = "true";
+});
 
 const api = request(app);
 const PASSWORD = "secret123";
 
 async function registerPatient(email, overrides = {}) {
   const body = {
-    name: "Mona Patient",
+    nameEn: "Mona Patient", nameAr: "مريضة تجريبية",
     email,
     password: PASSWORD,
     role: "patient",
@@ -47,7 +52,7 @@ describe("M1 auth + RBAC + audit", () => {
     expect(verify.status).toBe(200);
 
     const doctorReg = await registerPatient("doctor-flow@example.com", {
-      name: "Dr. Flow Doctor",
+      nameEn: "Dr. Flow Doctor", nameAr: "طبيب تجريبي",
       role: "doctor",
       phone: "+20 111 234 5678",
       patient: undefined,
@@ -139,6 +144,21 @@ describe("M1 auth + RBAC + audit", () => {
     expect(wrong.body.message).toContain("MFA");
   });
 
+  it.each(["access", "refresh"])("invalidates a password-only staff session under the enabled policy (%s)", async (operation) => {
+    const session = await createSession({
+      id: "local-staff-" + operation,
+      role: "lab_staff",
+      email: "local-staff-" + operation + "@example.com",
+    });
+    if (operation === "access") {
+      await api.get("/api/users/me").set(bearer(session.accessToken)).expect(401);
+    } else {
+      await api.post("/api/auth/refresh").set("Cookie", "onemed_rt=" + session.refreshToken).expect(401);
+    }
+    const stored = await getStore().get("authSessions", session.session.id);
+    expect(stored.revokedReason).toBe("mfa_required");
+  });
+
   it("enforces capability-based RBAC", async () => {
     const profile = await api.get("/api/users/me").set(bearer(doctor.token)).expect(200);
     expect(profile.body.role).toBe("doctor");
@@ -147,31 +167,26 @@ describe("M1 auth + RBAC + audit", () => {
   });
 
   it("verifies the audit hash chain", async () => {
-    const session = await createSession(
-      { id: "admin-chain", role: "admin", email: "admin-chain@example.com" },
-      { mfa: false },
-    );
+    const admin = { id: "admin-chain", role: "admin", email: "admin-chain@example.com", status: "active" };
+    await getStore().set("users", admin.id, admin);
+    const session = await createSession(admin, { mfa: true });
     const verify = await api.get("/api/audit/verify").set(bearer(session.accessToken)).expect(200);
     expect(verify.body.valid).toBe(true);
     expect(verify.body.count).toBeGreaterThan(0);
   });
 
   it("detects tampering with an audit entry", async () => {
-    await appendAudit({ action: "tamper_test_marker", resourceType: "test" });
+    const marker = await appendAudit({ action: "record_reviewed", resourceType: "record" });
     const before = await verifyChain();
     expect(before.valid).toBe(true);
 
     const store = getStore();
-    const { items } = await store.query(auditInternals.COLLECTION, {
-      where: [{ field: "action", op: "==", value: "tamper_test_marker" }],
-      limit: 1,
-    });
-    expect(items).toHaveLength(1);
-    await store.update(auditInternals.COLLECTION, items[0].id, { action: "tampered" });
+    expect(await store.get(auditInternals.COLLECTION, marker.id)).toMatchObject({ action: "record_reviewed" });
+    await store.update(auditInternals.COLLECTION, marker.id, { action: "tampered" });
 
     const after = await verifyChain();
     expect(after.valid).toBe(false);
-    expect(after.brokenAt).toBeTruthy();
+    expect(after.brokenAt).toBe(marker.id);
   });
 
   it("requires admin capability to verify doctors", async () => {
@@ -192,10 +207,9 @@ describe("M1 auth + RBAC + audit", () => {
   });
 
   it("requires MFA setup for staff created by an admin", async () => {
-    const adminSession = await createSession(
-      { id: "admin-setup", role: "admin", email: "admin-setup@example.com" },
-      { mfa: false },
-    );
+    const admin = { id: "admin-setup", role: "admin", email: "admin-setup@example.com", status: "active" };
+    await getStore().set("users", admin.id, admin);
+    const adminSession = await createSession(admin, { mfa: true });
     const adminAuth = bearer(adminSession.accessToken);
 
     const created = await api
@@ -226,7 +240,7 @@ describe("M1 auth + RBAC + audit", () => {
     const dup = await api
       .post("/api/auth/register")
       .send({
-        name: "Dup Patient",
+        nameEn: "Dup Patient", nameAr: "حساب تجريبي",
         email: "patient-one@example.com",
         password: PASSWORD,
         role: "patient",
@@ -246,7 +260,7 @@ describe("M1 auth + RBAC + audit", () => {
     const staff = await api
       .post("/api/auth/register")
       .send({
-        name: "Sneaky Staff",
+        nameEn: "Sneaky Staff", nameAr: "موظف تجريبي",
         email: "sneaky@example.com",
         password: PASSWORD,
         role: "admin",

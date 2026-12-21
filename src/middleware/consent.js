@@ -1,67 +1,87 @@
-/**
- * Consent-aware access middleware (R16, R28).
- *
- * Clinical data is readable only when one of these holds:
- *  - the requester is the patient themselves or an administrator;
- *  - the requester's institution is the record's institution;
- *  - a doctor has an active, scoped consent grant for that patient;
- *  - a time-limited emergency override was recorded for this request.
- *
- * The patient/record lookups live here so controllers cannot forget them.
- */
-import { hasActiveConsent } from "../services/consent.service.js";
+/** Clinical access is distinct from operational and platform administration. */
+import { allowedPatientsFor, hasActiveConsent } from "../services/consent.service.js";
 import { getStore } from "../store/index.js";
+import { hospitalRecordGrants } from "../services/hospital-consent.service.js";
 import { httpError } from "../utils/http-error.js";
+import { effectiveAffiliationFor } from "../services/organization-policy.service.js";
 
-const ROLE_ADMIN = "admin";
-
-export function isSelfOrAdmin(req, patientId) {
-  return req.user?.uid === patientId || req.user?.role === ROLE_ADMIN;
+function requireClinicalDoctor(req) {
+  if (req.userRecord?.status !== "active" || req.doctorProfile?.verified !== true || req.doctorProfile.active === false
+      || req.doctorProfile.disabled === true
+      || (req.affiliation?.institutionId && req.affiliation.active !== true)) {
+    throw httpError(403, "An active, verified doctor profile is required");
+  }
 }
 
-export async function canReadPatient(req, patientId, { scope = "records", resourceType, resourceId } = {}) {
-  void resourceType;
-  void resourceId;
-  // Demographics are part of the record view for consent purposes; grants are
-  // stored with the "records" scope, so treat both scopes identically here.
-  const effectiveScope = ["demographics", "prescriptions"].includes(scope) ? "records" : scope;
-  if (isSelfOrAdmin(req, patientId)) return true;
+export function requireLabInstitution(req) {
+  const membership = req.affiliation;
+  if (req.user?.role !== "lab_staff" || !membership?.institutionId
+      || membership.active !== true || membership.type !== "laboratory") {
+    throw httpError(403, "An active laboratory affiliation is required");
+  }
+  return membership.institutionId;
+}
 
+/** Only explicitly laboratory-scoped routes may use institutional consent. */
+function clinicalGrantee(req, allowLab) {
   if (req.user?.role === "doctor") {
-    const consent = await hasActiveConsent(patientId, "doctor", req.user.uid, effectiveScope);
-    if (consent) return true;
+    requireClinicalDoctor(req);
+    return ["doctor", req.user.uid];
   }
-
-  if (req.user?.role === "lab_staff" || req.user?.role === "hospital_admin") {
-    const consent = await hasActiveConsent(patientId, "institution", req.affiliation?.institutionId, effectiveScope);
-    if (consent) return true;
+  if (allowLab && req.user?.role === "lab_staff") {
+    return ["institution", requireLabInstitution(req)];
   }
-
-  // An emergency override grants only the critical field set returned by the
-  // override endpoint. It must never become blanket consent to full records.
-  if (req.user?.role === "doctor" && effectiveScope === "critical") {
-    const now = new Date();
-    const { items } = await getStore().query("emergencyOverrides", {
-      where: [
-        { field: "patientId", op: "==", value: patientId },
-        { field: "doctorId", op: "==", value: req.user.uid },
-      ],
-      limit: 10,
-    });
-    if (items.some((o) => o.scope === "critical" && new Date(o.expiresAt) > now)) return true;
-  }
-
   throw httpError(403, "Patient record is not available to you");
 }
 
-export function requirePatientAccess(scope, { resourceType, resourceId } = {}) {
-  // Must be synchronous: Express route registration needs the middleware
-  // function itself, not a Promise that resolves to one (B: Route.get() error).
-  return async (req, res, next) => {
+// Legacy lab grants retain their original exact-lab behavior. New grants are
+// additionally tied to a verified laboratory, never a reclassified hospital.
+const applicable = req => grant => grant.granteeType !== "institution" || (grant.granteeKind == null
+  || (grant.granteeKind === "laboratory" && req.affiliation?.verified === true));
+
+export async function authorizedPatientGroups(req, { allowLab = false, allowHospital = false } = {}) {
+  if (req.user?.role === "patient") return { direct: new Set([req.user.uid]), hospital: new Set() };
+  const [type, id] = clinicalGrantee(req, allowLab);
+  const [direct, grants] = await Promise.all([
+    allowedPatientsFor(type, id, "records", new Date(), applicable(req)),
+    allowHospital ? hospitalRecordGrants(req) : [],
+  ]);
+  return { direct, hospital: new Set(grants.map(row => row.patientId)) };
+}
+
+export async function authorizedPatientIds(req, options) {
+  const { direct, hospital } = await authorizedPatientGroups(req, options);
+  return new Set([...direct, ...hospital]);
+}
+
+// Hospital consent is explicitly opted into by published record readers only,
+// never by a mutation, prescription provider, assistant or emergency capability.
+export async function patientAccessKind(req, patientId, { scope = "records", allowLab = false, allowHospital = false } = {}) {
+  if (!patientId) throw httpError(400, "patientId is required");
+  if (req.user?.role === "patient" && req.user.uid === patientId) return "self";
+  const [granteeType, granteeId] = clinicalGrantee(req, allowLab && scope === "records");
+  if (await hasActiveConsent(patientId, granteeType, granteeId, scope, new Date(), applicable(req))) return granteeType;
+  if (allowHospital && scope === "records" && (await hospitalRecordGrants(req, patientId)).length) return "hospital";
+  throw httpError(403, "Patient record is not available to you");
+}
+
+export async function canReadPatient(req, patientId, options) {
+  await patientAccessKind(req, patientId, options);
+  return true;
+}
+
+/** Use only after the containing chart/clinical route has been authorized. */
+export async function mayIncludePrescriptions(req, patientId) {
+  if (req.user?.role === "patient") return req.user.uid === patientId;
+  return req.user?.role === "doctor" && await hasActiveConsent(patientId, "doctor", req.user.uid, "prescriptions");
+}
+
+export function requirePatientAccess(scope, { allowLab = false, fromBody = false } = {}) {
+  return async (req, _res, next) => {
     try {
-      const patientId = req.params.patientId || req.params.id || req.query.patientId || req.body?.patientId;
-      if (!patientId) throw httpError(400, "patientId is required");
-      await canReadPatient(req, patientId, { scope, resourceType, resourceId });
+      const patientId = fromBody ? req.body?.patientId : (req.params.patientId || req.params.id);
+      if (typeof patientId !== "string" || !patientId.trim()) throw httpError(400, "patientId is required");
+      await canReadPatient(req, patientId, { scope, allowLab });
       req.patientId = patientId;
       next();
     } catch (error) {
@@ -70,30 +90,22 @@ export function requirePatientAccess(scope, { resourceType, resourceId } = {}) {
   };
 }
 
-/** Load an institution's affiliated staff for the current user. */
-async function assertInstitutionActive(store, institutionId) {
-  if (!institutionId) return;
-  const institution = await store.get("institutions", institutionId);
-  if (institution && !institution.active) throw httpError(403, "Institution is inactive");
-}
-
+/** Resolve affiliation from current server-owned account and doctor records. */
 export async function loadAffiliation(req) {
   if (!req.user?.uid) return;
   const store = getStore();
-  const doctor = await store.get("doctors", req.user.uid);
-  if (doctor?.institutionId) {
-    req.affiliation = { institutionId: doctor.institutionId, kind: "doctor" };
-    req.user.institutionId = doctor.institutionId;
-    await assertInstitutionActive(store, doctor.institutionId);
-    return;
-  }
-  const user = await store.get("users", req.user.uid);
-  if (!user) return;
+  const [user, doctor] = await Promise.all([
+    store.get("users", req.user.uid),
+    req.user.role === "doctor" ? store.get("doctors", req.user.uid) : null,
+  ]);
+  if (!user || user.role !== req.user.role) throw httpError(401, "Account or session is no longer current");
   req.userRecord = user;
-  if (user.status === "inactive") throw httpError(403, "Account is inactive");
-  if (user.institutionId) {
-    req.affiliation = { institutionId: user.institutionId, kind: user.role };
-    req.user.institutionId = user.institutionId;
-    await assertInstitutionActive(store, user.institutionId);
+  req.doctorProfile = doctor;
+  if (["inactive", "disabled", "pending_verification"].includes(user?.status)) {
+    throw httpError(403, "Account is inactive");
   }
+  const affiliation = await effectiveAffiliationFor(user, { doctor, session: req.session, allowUnaffiliated: true });
+  req.affiliation = affiliation || null;
+  if (affiliation) req.user.institutionId = affiliation.institutionId;
+  else delete req.user.institutionId;
 }

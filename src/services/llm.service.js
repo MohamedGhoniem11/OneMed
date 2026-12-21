@@ -9,36 +9,37 @@ const base = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export const llmMode = () => (env.llmDriver === "cloud" || env.geminiApiKey ? "gemini" : "offline");
 
-async function cloudCall(action, body) {
-  if (!env.functionsBaseUrl) throw new Error("FUNCTIONS_BASE_URL is not configured");
-  const res = await fetch(`${env.functionsBaseUrl}/${action}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
+export function embeddingDescriptor() {
+  return llmMode() === "offline"
+    ? { model: "offline-256", dimensions: 256 }
+    : { model: env.geminiEmbeddingModel, dimensions: env.geminiEmbeddingDimensions };
+}
+
+export async function callCloudAi(action, body) {
+  if (!["embed", "generate", "searchGuidelines"].includes(action)
+      || !env.functionsBaseUrl || !env.cloudAiSharedToken) {
+    throw new Error("Internal AI service is unavailable");
+  }
+  const res = await fetch(env.functionsBaseUrl + "/" + action, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + env.cloudAiSharedToken },
+    body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(20000),
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.message || `Cloud function ${action} failed (${res.status})`);
-  return json;
+  if (!res.ok) throw new Error("Internal AI service is unavailable");
+  return res.json();
 }
 
 async function gemini(path, body, timeoutMs = 12000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${base}/${path}?key=${env.geminiApiKey}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Gemini ${res.status}: ${json.error?.message || "request failed"}`);
-    return json;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await fetch(base + "/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": env.geminiApiKey },
+    body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error("AI provider is unavailable");
+  return res.json();
 }
 
-function offlineEmbedding(text) {
+export function offlineEmbedding(text) {
   // Stable deterministic 256-dimension bag-of-words embedding for the demo path.
   const vector = new Array(256).fill(0);
   const stop = new Set(["what","is","the","a","an","of","to","and","or","i","my","for","in","on","with","does","do","can","you","your","is","are","patient","patients","person","situation","emergency","help","need","should","please","tell","me","about","this","that","has","have","may","might","could","who","when","where","why","how"]);
@@ -54,22 +55,31 @@ function offlineEmbedding(text) {
 
 export async function embed(texts) {
   const list = Array.isArray(texts) ? texts : [texts];
-  if (env.llmDriver === "cloud") {
-    const results = [];
-    for (const text of list) results.push((await cloudCall("embed", { text })).values);
-    return results;
+  if (!list.length || list.length > 80
+      || list.some((text) => typeof text !== "string" || !text.trim() || text.length > 5000)) {
+    throw new Error("Invalid embedding request");
   }
-  if (llmMode() === "offline") return list.map(offlineEmbedding);
+  const { model, dimensions } = embeddingDescriptor();
+  if (model === "offline-256") return list.map(offlineEmbedding);
   const results = [];
   for (const text of list) {
-    const json = await gemini(`${env.geminiEmbeddingModel}:embedContent`, {
-      model: `models/${env.geminiEmbeddingModel}`,
-      content: { parts: [{ text }] },
-    });
-    const values = json.embedding?.values;
-    if (!Array.isArray(values)) throw new Error("Gemini embedding response has no values");
-    const norm = Math.sqrt(values.reduce((sum, x) => sum + x * x, 0)) || 1;
-    results.push(values.map((x) => x / norm));
+    let values;
+    if (env.llmDriver === "cloud") {
+      const response = await callCloudAi("embed", { text });
+      if (response.model !== model || response.dimensions !== dimensions) {
+        throw new Error("Embedding configuration does not match");
+      }
+      values = response.values;
+    } else {
+      const response = await gemini(model + ":embedContent", {
+        model: "models/" + model, content: { parts: [{ text }] }, outputDimensionality: dimensions,
+      });
+      values = response.embedding?.values;
+    }
+    const norm = Array.isArray(values) && values.length === dimensions && values.every(Number.isFinite)
+      ? Math.hypot(...values) : 0;
+    if (!norm || !Number.isFinite(norm)) throw new Error("AI provider returned an invalid embedding");
+    results.push(values.map((value) => value / norm));
   }
   return results;
 }
@@ -106,7 +116,7 @@ export function cosine(a, b) {
 /** Grounded generation. The system prompt enforces the medical safety boundaries. */
 export async function generate({ system, prompt, maxOutputTokens = 1600 }) {
   if (env.llmDriver === "cloud") {
-    const result = await cloudCall("generate", { system, prompt, maxOutputTokens });
+    const result = await callCloudAi("generate", { system, prompt, maxOutputTokens });
     return { text: result.text || "", mode: "gemini-cloud" };
   }
   if (llmMode() === "offline") {

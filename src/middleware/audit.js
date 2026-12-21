@@ -1,47 +1,71 @@
-import { appendAudit } from "../services/audit.service.js";
+import { appendRequestAudit } from "../services/audit.service.js";
 
-/**
- * Generic write audit for all mutating API requests.
- *
- * The router-level controllers do not need to opt in per route: any
- * non-GET request that completes with < 500 is appended to the hash chain.
- * Auth-specific events (register, login, MFA, logout) are already logged with
- * more context by the auth service.
- */
-export default async function auditMiddleware(req, res, next) {
-  res.on("finish", () => {
-    if (req.method === "OPTIONS" || req.method === "HEAD") return;
-    if (req.path === "/" || req.path === "/health") return;
-    if (res.statusCode >= 500) return;
-    if (req.originalUrl?.startsWith("/api/auth/")) return; // richer auth-service audit
+// All API routers are mounted at static paths. Never use path, url,
+// originalUrl, request headers or the query string to describe a request.
+const mounts = new Map(Object.entries({
+  "/api/admin": "audit",
+  "/api/admin/accounts": "user",
+  "/api/ai": "ai",
+  "/api/analytics": "analytics",
+  "/api/analytics/dashboard": "analytics",
+  "/api/audit": "audit",
+  "/api/auth": "auth",
+  "/api/connect": "connection",
+  "/api/consents": "consent",
+  "/api/doctors": "doctor",
+  "/api/emergency": "emergency",
+  "/api/fulfillment": "prescription",
+  "/api/hospital-admin": "institution",
+  "/api/hospital-admin/analytics": "analytics",
+  "/api/institutions": "institution",
+  "/api/messages": "conversation",
+  "/api/nfc": "nfc",
+  "/api/notifications": "notification",
+  "/api/patients": "patient",
+  "/api/pharmacy": "pharmacy",
+  "/api/prescriptions": "prescription",
+  "/api/records": "record",
+  "/api/reports": "report",
+  "/api/users": "user",
+}));
+const methods = new Set(["GET", "POST", "PATCH", "PUT", "DELETE"]);
+const template = /^(?:\/(?:[a-z][a-z0-9-]*|:[A-Za-z][A-Za-z0-9]*))*\/?$/;
+const patientReads = new Set(["analytics", "consent", "conversation", "notification", "patient", "prescription", "record", "report"]);
 
-    const action = `${req.method.toLowerCase()}_${req.baseUrl}${req.path}`
-      .replace(/[^a-z0-9]+/gi, "_")
-      .replace(/_+/g, "_")
-      .slice(0, 80)
-      .toLowerCase();
+function getRoute(req) {
+  const base = req.baseUrl?.toLowerCase();
+  const resourceType = mounts.get(base);
+  if (!resourceType) return { resourceType: "api", path: "/api/unmatched" };
+  const leaf = req.route?.path;
+  if (typeof leaf !== "string" || leaf.length > 100 || !template.test(leaf)) {
+    return { resourceType, path: base + "/" };
+  }
+  return { resourceType, path: base + (leaf || "/") };
+}
 
-    const entry = {
-      actorId: req.user?.uid ?? null,
-      actorRole: req.user?.role ?? null,
-      action,
-      resourceType: req.baseUrl.replace(/^\/api\//, "") || "api",
-      resourceId: req.params?.id ?? req.params?.patientId ?? null,
-      patientId: req.body?.patientId ?? req.query?.patientId ?? req.params?.patientId
-        ?? req.originalUrl?.match(/^\/api\/patients\/([^/?]+)/)?.[1]
-        ?? null,
-      ip: req.ip ?? "",
-      userAgent: req.get("user-agent") ?? "",
-      metadata: {
-        method: req.method,
-        // Never persist raw bearer tokens: use the route pattern when available.
-        path: `${req.baseUrl || ""}${req.route?.path || req.path || ""}`
-          .replace(/\?.*$/, "")
-          .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[redacted-token]"),
-        status: res.statusCode,
-      },
-    };
-    appendAudit(entry).catch((error) => console.error("[audit] response audit failed", error));
+function resolvedPatient(req, type) {
+  const patientFromRoute = req.patientId ?? req.params?.patientId
+    ?? (type === "patient" ? req.params?.id : null);
+  if (patientFromRoute) return patientFromRoute;
+  if ((type === "record" || type === "report") && typeof req.query?.patientId === "string") return req.query.patientId;
+  return req.user?.role === "patient" && patientReads.has(type) ? req.user.uid : null;
+}
+
+export default function auditMiddleware(req, res, next) {
+  res.once("finish", () => {
+    if (!methods.has(req.method)) return;
+    const { resourceType, path } = getRoute(req);
+    const success = res.statusCode >= 200 && res.statusCode < 400;
+    appendRequestAudit({
+      actorId: req.user?.uid,
+      actorRole: req.user?.role,
+      tenantId: req.affiliation?.institutionId,
+      resourceType,
+      resourceId: success ? req.params?.id : null,
+      patientId: success ? resolvedPatient(req, resourceType) : null,
+    }, { method: req.method, path, status: res.statusCode }).catch(() => {
+      console.error("[audit] request event append failed");
+    });
   });
   next();
 }

@@ -1,0 +1,85 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../i18n';
+import { AccountCredentialPage } from './AccountCredentialPage';
+import { readAccountEntry } from './account-entry';
+import { AdminReceipt, trustedAccountLink } from './shared';
+
+const store = vi.hoisted(() => ({
+  token: 'S'.repeat(43),
+  complete: vi.fn(),
+  forget: vi.fn(),
+}));
+vi.mock('./account-entry', async importOriginal => ({
+  ...await importOriginal<typeof import('./account-entry')>(),
+  getAccountEntry: () => store.token || null,
+  dropAccountEntry: store.forget,
+}));
+vi.mock('../../api/client', () => ({
+  ApiError: class extends Error { constructor(public status: number) { super('private'); } },
+  completeAccountLink: store.complete,
+}));
+
+function change(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+describe('one-time admin account links', () => {
+  let node: HTMLElement;
+  let root: ReturnType<typeof createRoot>;
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    store.complete.mockReset().mockResolvedValue(undefined);
+    store.forget.mockReset();
+    store.token = 'S'.repeat(43);
+    node = document.createElement('div');
+    document.body.append(node);
+    root = createRoot(node);
+  });
+  afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); });
+
+  it('consumes only the correct fragment and scrubs it before rendering', () => {
+    const history = { state: { existing: true }, replaceState: vi.fn() };
+    expect(readAccountEntry({ pathname: '/accept-invite', hash: '#token=' + store.token, search: '' }, history))
+      .toEqual({ kind: 'invite', token: store.token });
+    expect(history.replaceState).toHaveBeenCalledWith(history.state, '', '/accept-invite');
+    expect(readAccountEntry({ pathname: '/reset-password', hash: '', search: '?credential=fixture' }, history))
+      .toEqual({ kind: 'reset', token: null });
+    expect(history.replaceState).toHaveBeenLastCalledWith(history.state, '', '/reset-password');
+  });
+
+  it('shows a private manually shared receipt, never a navigable bearer link', async () => {
+    const path = '/accept-invite#token=' + store.token;
+    expect(trustedAccountLink(path, 'https://onemed.example')).toBe('https://onemed.example' + path);
+    expect(trustedAccountLink('/reset-password#token=' + store.token, 'https://onemed.example', 'invite')).toBeNull();
+    expect(trustedAccountLink('/accept-invite?mode=test#token=' + store.token, 'https://onemed.example')).toBeNull();
+    await act(async () => root.render(<AdminReceipt receipt={{ acceptPath: path, expiresAt: '2026-12-24T10:00:00Z' }} onClose={vi.fn()} />));
+    expect(node.querySelector('[role=link], a[href]')).toBeNull();
+    expect(node.querySelector('input')?.value).toBe(location.origin + path);
+    expect(node.textContent).toContain('Invitation ready');
+    expect(node.textContent).toContain('OneMed has not sent an email');
+  });
+
+  it('requires a matching password and discards the form and link after confirmation', async () => {
+    await act(async () => root.render(<MemoryRouter><AccountCredentialPage kind="invite" /></MemoryRouter>));
+    const form = node.querySelector('form')!;
+    const [chosen, confirmation] = form.querySelectorAll('input');
+    await act(async () => {
+      change(chosen, 'Synthetic-Password-1');
+      change(confirmation, 'Different-Synthetic-Password');
+    });
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(store.complete).not.toHaveBeenCalled();
+    expect(node.textContent).toContain("The passwords don't match.");
+    await act(async () => { change(confirmation, 'Synthetic-Password-1'); });
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(store.complete).toHaveBeenCalledWith('invite', store.token, 'Synthetic-Password-1');
+    expect(store.forget).toHaveBeenCalledWith('invite');
+    expect(node.querySelector('input')).toBeNull();
+    expect(node.textContent).toContain('Password saved');
+    expect(node.textContent).not.toContain(store.token);
+  });
+});

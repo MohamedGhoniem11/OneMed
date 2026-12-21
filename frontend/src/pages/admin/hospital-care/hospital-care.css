@@ -1,0 +1,63 @@
+.hospital-care-filters {
+  display:grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(11rem,100%),1fr));
+  gap: .75rem;
+  align-items: end;
+}
+.hospital-care-filters .field {margin:0}
+.hospital-care-actions {display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-block-start:.85rem}
+.hospital-care-submit {display:flex; gap:.5rem; flex-wrap:wrap}
+.hospital-care-list {min-inline-size:0}
+.hospital-care-count {margin-block: 0 .75rem}
+.hospital-care-table {table-layout:fixed}
+.hospital-care-table td {overflow-wrap:anywhere; vertical-align:middle}
+.hospital-care-table th {white-space:normal}
+.hospital-care-mobile-label {display:none}
+.hospital-care-drawer { block-size:100%; display:grid; grid-template-rows:auto minmax(0,1fr); overflow:hidden; }
+.hospital-care-drawer:has(> .modal-foot) {grid-template-rows:auto minmax(0,1fr) auto}
+.hospital-care-drawer > .modal-body {min-block-size:0; overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:var(--space-2)}
+.hospital-care-drawer .modal-head h3,.hospital-care-drawer .modal-body {overflow-wrap:anywhere}
+.hospital-care-details {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem}
+.hospital-care-details div {padding:.65rem; background:var(--soft); border-radius:.4rem}
+.hospital-care-details dt {color:var(--muted); font-weight:600}
+.hospital-care-details dd {margin:0; overflow-wrap:anywhere}
+.hospital-care-choices {border:1px solid var(--line); border-radius: .45rem; padding:.65rem; min-inline-size:0}
+.hospital-care-choices legend {font-weight:600}
+.hospital-care-choices label {display:flex; align-items:center; gap:.5rem; min-block-size:44px}
+.hospital-care-choices input {flex:none}
+@media (min-width: 1180px) {
+  .hospital-care-filters {grid-template-columns:repeat(4,minmax(0,1fr)) auto}
+  .hospital-care-submit {flex-wrap:nowrap}
+}
+@media (max-width: 730px) {
+  .hospital-care-table,.hospital-care-table tbody,.hospital-care-table tr {display:block; width:100%}
+  .hospital-care-table thead {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .hospital-care-table tr {margin-block-end:.65rem; border:1px solid var(--line); border-radius:.5rem}
+  .hospital-care-table td {display:grid; grid-template-columns:minmax(7rem,40%) minmax(0,1fr); gap:.45rem}
+  .hospital-care-table td:last-child {border-block-end:0}
+  .hospital-care-table td .badge, .hospital-care-table td .btn {justify-self:start}
+
+  .hospital-care-mobile-label {display:block; font-weight:600; color:var(--muted)}
+  .hospital-care-details {grid-template-columns:1fr}
+}
+@media (min-width: 461px) and (max-width: 730px) {
+  .hospital-care-filters {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hospital-care-filters > :is(.field:first-child,.field:nth-child(4),.hospital-care-submit) {grid-column:1/-1}
+}
+@media (max-width: 760px), (max-width: 950px) and (max-height: 500px) {
+  /* Anchor to the measured viewport layer; a WebKit grid child can otherwise
+     retain its earlier placement when the body grows after a choice. */
+  .drawer-layer .modal.hospital-care-drawer {
+    position:absolute; inset-block:auto 0; inset-inline:0; margin:0;
+    inline-size:100%; block-size:auto; min-block-size:0;
+    max-block-size:calc(100% - max(var(--space-2),env(safe-area-inset-top)));
+  }
+  .hospital-care-drawer > .modal-foot .btn {flex:1 1 auto}
+}
+@media (max-width: 460px) {
+  .hospital-care-filters {grid-template-columns:minmax(0,1fr)}
+  .hospital-care-filters .input {inline-size:100%}
+}
+@media (max-width: 365px) {
+  .hospital-care-table td {grid-template-columns:1fr}
+}

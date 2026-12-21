@@ -1,4 +1,5 @@
 import { EG_NATIONAL_ID, EG_PHONE, normalizePhone } from "../utils/validators.js";
+import { MAX_FULL_NAME, fullNamePatterns, normalizeFullName } from "../../shared/person-names.js";
 import { SELF_REGISTER_ROLES } from "../constants/roles.js";
 
 const phone = {
@@ -16,6 +17,15 @@ const email = {
   message: "email is invalid",
 };
 
+const spelledName = (language, label) => ({
+  type: "string", required: true, min: 2, max: MAX_FULL_NAME,
+  transform: normalizeFullName, pattern: fullNamePatterns[language],
+  message: `Use ${label} letters for the ${language === "en" ? "English" : "Arabic"} full name`,
+});
+export const bilingualNameSchema = { fields: {
+  nameEn: spelledName("en", "Latin"), nameAr: spelledName("ar", "Arabic"),
+} };
+
 export const emergencyContactFields = {
   name: { type: "string", required: true, min: 2, max: 80 },
   relationship: { type: "string", required: true, max: 40 },
@@ -26,7 +36,9 @@ export const emergencyContactFields = {
 export const userSchema = {
   collection: "users",
   fields: {
-    name: { type: "string", required: true, min: 2, max: 60 },
+    name: { type: "string", required: true, min: 2, max: MAX_FULL_NAME },
+    nameEn: { ...bilingualNameSchema.fields.nameEn, required: false },
+    nameAr: { ...bilingualNameSchema.fields.nameAr, required: false },
     phone,
     email: { type: "string", readOnly: true }, // from the identity provider
     role: { type: "string", readOnly: true }, // six canonical roles
@@ -46,7 +58,7 @@ export const userSchema = {
 // Public self-registration (staff roles are assigned by admins).
 export const registerSchema = {
   fields: {
-    name: { type: "string", required: true, min: 2, max: 60 },
+    ...bilingualNameSchema.fields,
     email,
     password: { type: "string", required: true, min: 8, max: 100 },
     role: { type: "string", required: true, enum: [...SELF_REGISTER_ROLES] },
@@ -74,7 +86,6 @@ export const registerSchema = {
         gender: { type: "string", required: true, enum: ["male", "female"] },
         bloodGroup: {
           type: "string",
-          required: true,
           enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
         },
         city: { type: "string", required: true, max: 60 },

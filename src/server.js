@@ -5,7 +5,7 @@ let terminateOcr = null;
 let shuttingDown = false;
 
 try {
-  const [{ env }, { default: app }, ocr, firebase] = await Promise.all([
+  const [{ ConfigError, env }, { default: app }, ocr, firebase] = await Promise.all([
     import("./config/env.js"),
     import("./app.js"),
     import("./services/ocr.service.js"),
@@ -15,25 +15,24 @@ try {
 
   // Fail fast on malformed Firebase configuration instead of failing at the
   // first request. Local mode never initializes the SDK.
-  if (env.persistence === "firestore" || env.authProvider === "firebase") {
-    firebase.getFirebaseApp();
+  if (env.persistence === "firestore" || env.authProvider === "firebase" || env.storageDriver === "firebase") {
+    try {
+      firebase.getFirebaseApp();
+    } catch {
+      throw new ConfigError("Firebase startup failed. Check the configured service account, project and emulator settings.");
+    }
   }
 
   server = app.listen(env.port, env.host, () => {
-    console.log(
-      `OneMed API running on http://localhost:${env.port} ` +
-        `(persistence=${env.persistence}, auth=${env.authProvider}, env=${env.nodeEnv})`,
-    );
-    if (env.persistence === "local") {
-      console.log(`Local data directory: ${env.localDataDir}`);
-    }
+    console.log("OneMed API started.");
+    process.send?.({ onemedReady: "api" });
   });
 
   server.on("error", (error) => {
     if (error.code === "EADDRINUSE") {
       console.error(`Port ${env.port} is already in use. Set PORT to a free port.`);
     } else {
-      console.error("Server error:", error);
+      console.error("OneMed API could not listen. Check HOST, PORT and operating-system permissions.");
     }
     process.exit(1);
   });
@@ -48,11 +47,17 @@ try {
     }, 10_000);
     forceExit.unref();
 
-    server.close(async () => {
-      if (terminateOcr) await terminateOcr().catch(() => {});
+    server.close(async (error) => {
+      let failed = Boolean(error);
+      try {
+        if (terminateOcr) await terminateOcr();
+      } catch {
+        failed = true;
+      }
       clearTimeout(forceExit);
-      console.log("Shutdown complete.");
-      process.exit(0);
+      if (failed) console.error("OneMed API shutdown did not complete cleanly.");
+      else console.log("Shutdown complete.");
+      process.exit(failed ? 1 : 0);
     });
   };
 
@@ -62,7 +67,7 @@ try {
   if (error.code === "CONFIG_ERROR") {
     console.error(`Configuration error:\n  ${error.message}`);
   } else {
-    console.error("Failed to start OneMed API:", error);
+    console.error("Failed to start OneMed API. Check local runtime and server settings.");
   }
   process.exit(1);
 }

@@ -1,5 +1,6 @@
 import { EG_NATIONAL_ID } from "../utils/validators.js";
 import { emergencyContactFields } from "./user.schema.js";
+import { privacyUpdateSchema } from "./emergency.schema.js";
 
 // patients/{uid} — same uid as users/{uid}
 export const patientSchema = {
@@ -51,6 +52,7 @@ export const patientSchema = {
         showEmergencyContacts: { type: "boolean" },
       },
     },
+    emergencyPrivacy: { type: "object", readOnly: true, fields: privacyUpdateSchema.fields },
     createdAt: { type: "timestamp", readOnly: true },
     updatedAt: { type: "timestamp", readOnly: true },
   },

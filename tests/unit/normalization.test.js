@@ -15,7 +15,7 @@ describe("medical data normalization", () => {
     expect(normalizeType("radiology")).toBe("imaging");
     expect(toNumber("١٤٫٢")).toBe(14.2);
     expect(parseRange("70 - 99")).toEqual({ referenceLow: 70, referenceHigh: 99 });
-    expect(parseRange("< 200")).toEqual({ referenceLow: 0, referenceHigh: 200 });
+    expect(parseRange("< 200")).toEqual({ referenceLow: null, referenceHigh: 200 });
   });
 
   it("parses CSV lab rows with reference ranges and abnormal flags", () => {
@@ -49,6 +49,12 @@ describe("medical data normalization", () => {
     expect(result.data.values).toHaveLength(2);
   });
 
+  it("preserves mixed-script headers, decimal marks, digits in test names and line boundaries", () => {
+    const { data } = normalizeOcrText("المريض: سارة علي\nالتاريخ: ٢٠٢٥-٠٢-٠١\nHbA1c ٦٫٥ %\nGlucose 91,5 mg/dL");
+    expect(data.fields).toEqual({ patientName: "سارة علي", date: "2025-02-01" });
+    expect(data.values).toMatchObject([{ name: "HbA1c", value: 6.5, unit: "%" }, { name: "Glucose", value: 91.5, unit: "mg/dL" }]);
+  });
+
   it("extracts text from a digital PDF", async () => {
     const buffer = fs.readFileSync(path.join(here, "..", "fixtures", "lab-report.pdf"));
     const { text, pages } = await extractPdfText(buffer);
@@ -78,4 +84,28 @@ describe("medical data normalization", () => {
     expect(result.data.dicom.modality).toBe("CT");
     expect(result.observedAt).toContain("2026-02-10");
   });
+  it("keeps ambiguous, conflicting and invalid dates out of OCR drafts", () => {
+    const ambiguous = normalizeOcrText("Patient: Example Person\nDate: 04/05/2026\nGlucose 95 mg/dL");
+    expect(ambiguous.data.fields).toEqual({ patientName: "Example Person", date: null });
+    expect(ambiguous.data.fieldStatus).toMatchObject({ patientName: "detected", date: "uncertain" });
+    expect(ambiguous.observedAt).toBeNull();
+
+    const conflicting = normalizeOcrText("Date: 2026-04-15\nDate: 2026-04-16");
+    expect(conflicting.data.fieldStatus.date).toBe("uncertain");
+    const invalid = normalizeOcrText("Date: 2026-02-30");
+    expect(invalid.data.fields.date).toBeNull();
+
+    const clear = normalizeOcrText("Date: 15/04/2026\nGlucose 95 mg/dL");
+    expect(clear.data.fields.date).toBe("2026-04-15");
+    expect(clear.needsReview).toBe(true);
+    expect(clear.data.values[0].flag).toBeUndefined();
+  });
+
+  it("does not silently drop a grouping separator, truncate decimals or add reference bounds", () => {
+    const result = normalizeOcrText("Glucose 1,000 mg/dL\nHemoglobin 14.2.3 g/dL\nHbA1c 6.5 %");
+    expect(result.data.unparsedRows).toBe(2);
+    expect(result.data.values).toMatchObject([{ name: "HbA1c", value: 6.5, unit: "%" }]);
+    expect(parseRange("> 10")).toEqual({ referenceLow: 10, referenceHigh: null });
+  });
+
 });

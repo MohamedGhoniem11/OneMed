@@ -1,0 +1,117 @@
+.patient-portal-page { display:grid; gap:var(--space-3); min-inline-size:0; }
+.patient-portal-page > .page-head { margin-block-end:0; }
+.patient-home-layout,.patient-settings-layout { align-items:start; }
+.patient-home-side { display:grid; gap:var(--space-3); align-content:start; }
+.patient-home-stats .stat-strip { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.patient-timeline-row,.patient-preview-row {
+  display:flex; align-items:start; justify-content:space-between; gap:var(--space-2);
+}
+.patient-timeline-row > div,.patient-preview-row > div { min-inline-size:0; overflow-wrap:anywhere; }
+.patient-timeline-row .btn { flex:none; }
+.patient-timeline-title { display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--space-2); }
+.patient-timeline-meta,.patient-record-description,.patient-notification-time {
+  margin:0; color:var(--muted); font-size:var(--text-sm); overflow-wrap:anywhere;
+}
+.patient-preview-row { padding-block:var(--space-2); border-block-end:1px solid var(--line); }
+.patient-preview-row:last-child { border-block-end:0; }
+.patient-condition-note { margin-block-start:var(--space-2); }
+.patient-record-controls {
+  display:flex; align-items:end; gap:var(--space-3); flex-wrap:wrap; padding:var(--space-3);
+  border-block-end:1px solid var(--line);
+}
+.patient-record-search { display:grid; flex:1 1 11rem; min-inline-size:0; max-inline-size:19rem;
+  gap:var(--space-1); font-weight:var(--weight-medium); font-size:var(--text-label); }
+.patient-record-controls .tabs { margin:0; border:0; }
+.patient-portal-page .tbl td:last-child .btn { white-space:nowrap; }
+.patient-panel-meta,.patient-rights-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
+.patient-consent-guidance { margin:0; padding:var(--space-3); }
+.patient-scope-list { display:flex; flex-wrap:wrap; gap:var(--space-1); margin:0; padding:0; list-style:none; }
+.patient-scope-list li {
+  max-inline-size:100%; padding:0 var(--space-1); border-radius:var(--radius-sm);
+  background:var(--surface-muted); border:1px solid var(--line); overflow-wrap:anywhere;
+}
+.patient-notice-row {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:start; gap:var(--space-2); padding-block:var(--space-3); border-block-end:1px solid var(--line);
+}
+.patient-notice-row:last-child { border-block-end:0; }
+.patient-notice-copy { min-inline-size:0; overflow-wrap:anywhere; }
+.patient-notice-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:end; gap:var(--space-2); }
+.patient-notice-actions .btn { min-inline-size:var(--control-size); min-block-size:var(--control-size); }
+.patient-settings-shortcuts .card-body { display:grid; justify-items:start; gap:var(--space-2); }
+.patient-settings-shortcuts p { margin:0; color:var(--muted); }
+.patient-settings-layout .btn { margin-block-start:var(--space-2); }
+@media(max-width:760px) {
+  .patient-home-stats .stat-strip { gap:var(--space-2); }
+  .patient-home-stats .stat { padding:var(--space-2); overflow-wrap:anywhere; }
+  .patient-home-stats .value { font-size:var(--text-h2); }
+  .patient-home-stats .label { font-size:var(--text-xs); }
+  .patient-record-controls { gap:var(--space-2); }
+  .patient-record-search { flex:1 1 100%; max-inline-size:none; }
+  .patient-record-controls .tabs {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.4fr);
+    inline-size:100%; gap:var(--space-1);
+  }
+  .patient-record-controls .tab {
+    padding-inline:var(--space-1); min-block-size:var(--control-size);
+    font-size:var(--text-sm); overflow-wrap:anywhere;
+  }
+  .patient-timeline-row .btn,.patient-portal-page .data-table--stack .btn {
+    min-block-size:var(--control-size);
+  }
+  .patient-notice-row { grid-template-columns:auto minmax(0,1fr); }
+  .patient-notice-actions { grid-column:2; justify-content:start; }
+  .patient-settings-shortcuts .btn,.patient-rights-actions .btn { min-block-size:var(--control-size); }
+}
+
+/* Keep complete filter names at 320px without reducing the touch area. */
+@media(max-width:375px) {
+  .patient-record-controls { padding-inline:var(--space-2); }
+  .patient-record-controls .tabs { display:flex; flex-wrap:wrap; }
+  .patient-record-controls .tab { flex:none; padding-inline:var(--space-2); white-space:nowrap; overflow-wrap:normal; }
+}
+
+@media(max-width:600px) {
+  .patient-record-table.data-table--stack tbody tr {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-1); padding:var(--space-2);
+  }
+  .patient-record-table.data-table--stack tbody td {
+    display:flex; flex-direction:column; gap:var(--space-1); padding:var(--space-1); min-inline-size:0;
+  }
+  .patient-record-table.data-table--stack .patient-record-primary { grid-column:1/-1; grid-row:1; }
+  .patient-record-table.data-table--stack .patient-record-source { grid-column:1/-1; }
+}
+.patient-icon-rtl { transform:scaleX(-1); }
+
+/* Start new consent without opening access by default; labels are also touch targets. */
+.consent-create, .consent-grant-details { display: grid; gap: var(--space-3); min-inline-size: 0; }
+.consent-create { margin-block-start: var(--space-3); }
+.consent-create form, .consent-create fieldset { min-inline-size: 0; }
+.consent-search { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(10rem, 2fr) auto; align-items: start; gap: var(--space-2); }
+.consent-search .field, .consent-fields .field { margin: 0; }
+.consent-search > button { align-self: start; margin-block-start: 1.5rem; }
+.consent-fieldset { margin: 0; padding: 0; border: 0; }
+.consent-fieldset legend { font-weight: var(--weight-medium); }
+.consent-fieldset .hint { margin-block: var(--space-1); }
+.consent-choices { display: grid; gap: var(--space-1); margin-block-start: var(--space-1); }
+.consent-choice { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--control-size);
+  padding: var(--space-1) var(--space-2); border: 1px solid var(--control-line); border-radius: var(--radius-sm); cursor: pointer; }
+.consent-choice:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.consent-choice input { inline-size: 1.15rem; block-size: 1.15rem; margin: 0; flex: none; accent-color: var(--teal); }
+.consent-choice small { display: block; color: var(--muted); font-size: var(--text-sm); }
+.consent-choice span, .consent-review dd, .consent-review dt { overflow-wrap: anywhere; }
+.consent-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-2); }
+.consent-grant-details > button { justify-self: start; }
+.consent-policy { display: block; margin: 0; }
+.consent-review { display: grid; grid-template-columns: auto minmax(0,1fr); gap: var(--space-2) var(--space-3); margin-block: var(--space-3); }
+.consent-review dt { font-weight: var(--weight-medium); }
+.consent-review dd { margin: 0; }
+.consent-create [role="status"]:empty { display: none; }
+@media(max-width: 740px) {
+  .consent-search, .consent-fields { grid-template-columns: minmax(0,1fr); }
+  .consent-search > button { margin: 0; justify-self: start; }
+}
+@media(max-width: 440px) {
+  .consent-review { grid-template-columns: minmax(0,1fr); gap: var(--space-1); }
+  .consent-review dd { margin-block-end: var(--space-2); }
+}

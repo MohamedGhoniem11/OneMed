@@ -1,104 +1,71 @@
-# OneMed — Unified Medical Data Platform
+# OneMed
 
-Bilingual (Arabic/English) healthcare connectivity platform (academic build): patient timelines, consent-gated clinical access, lab ingestion, prescription extraction and pharmacy fulfillment, emergency QR/NFC pages with grounded first-aid guidance, analytics, reports and role-based portals for six roles. Local runs use a fully synthetic cohort — no real patient data is included.
+<img src="frontend/public/onemed-logo.svg" alt="OneMed" width="460">
 
-> Academic graduation project. Production deployment requires Firebase Blaze credentials supplied through environment variables; no secrets are included in this repository.
+OneMed is an Arabic and English portal for sharing medical records across institutions. Patients control who can see their records, choose a pharmacy for a confirmed prescription, and share a limited Emergency Medical ID over a revocable QR or NFC link.
 
-## Features
+**Use fictional records when developing or evaluating OneMed.** A running app, a passing test suite, or an AI response is not proof of clinical safety, regulatory compliance, or readiness for real patient data.
 
-- Six roles: patient, doctor, lab staff, pharmacy, hospital admin, system admin.
-- Multi-format ingestion: PDF (digital text + scanned OCR), JPG/PNG, CSV/JSON/FHIR/DICOM metadata, manual entry; 50 MB cap; low-confidence manual review.
-- Signed QR connection (15 min), emergency QR/NFC capability links with expiry and revocation, public privacy-filtered emergency page.
-- Gemini-backed, grounded first-aid chatbot and doctor assistant with confidence, sources, disclaimers and Report Issue.
-- Prescription OCR/LLM extraction, mandatory doctor confirmation, 24-hour fulfillment links, GPS-sorted pharmacies and WhatsApp deep links.
-- In-app notifications with an FCM adapter, encrypted original uploads (AES-256-GCM), hash-chained audit log, reports (PDF/FHIR/CSV/JSON) and analytics.
-- Confirm-backed lifecycle actions: authorized staff archive/restore clinical records (clinicians retain access), users can hide a conversation only for themselves and remove their notifications, admins deactivate/reactivate staff, institutions and pharmacies with session revocation and audit events.
-- PWA shell, RTL support, responsive navigation and Lighthouse 100/100/100 desktop baseline.
+## Run OneMed locally
 
-## Quick start (no credentials)
+Use Node.js 22. From the repository root:
 
-```bash
-npm install
-cd frontend && npm install && cd ..
-npm run seed          # populate the API with the synthetic cohort BEFORE starting it
-npm run dev:all       # API :3000 + UI :5173 in API mode
+```sh
+npm ci
+npm --prefix frontend ci
+npm run dev:demo
 ```
 
-Open <http://localhost:5173>. Health check: <http://localhost:3000/>.
+Open the address printed by the launcher (normally `http://127.0.0.1:5174` for the showcase). No API keys are needed. Use the [local showcase sign-ins](documentation/DEMO-HUB.md#local-showcase-sign-ins) to try the six roles. The showcase runs a real local API with isolated fictional data; it does not use your Firebase or Gemini credentials. Add `-- --temporary` for fresh disposable data.
 
-The UI talks to the real API by default. The browser-local dataset remains available only when `VITE_API_MODE=demo` is set explicitly (used by unit tests and offline development); production builds are always API-only.
+### Connect the main build
 
-### Synthetic accounts (from `npm run seed`)
+Copy [`.env.example`](.env.example) to **`.env` in the repository root**, not under `frontend/`. Keep `.env`, service-account files, and credentials out of Git and out of every `VITE_` variable. Vite settings are public.
 
-| Role | Email | Password |
-|---|---|---|
-| patient | mona.patient@example.com | Demo!onemed1 |
-| doctor | karim.doctor@example.com | Demo!onemedD1 |
-| lab staff | nadia.lab@example.com | Demo!onemedL1 |
-| pharmacy | pharmacy.desk@example.com | Demo!onemedP1 |
-| hospital admin | hany.admin@example.com | Demo!onemedH1 |
-| admin | admin.onemed@example.com | Demo!onemedA1 |
+| What to configure | Where to get it |
+| --- | --- |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY` | Firebase console → **Project settings → General → Your apps**. Use the Web app's `apiKey` from the same project. Set `PERSISTENCE=firestore`, `AUTH_PROVIDER=firebase`. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Use the path to a protected Firebase service-account JSON outside the repository. For a local key, use **Project settings → Service accounts**. Use either this path or `FIREBASE_SERVICE_ACCOUNT_JSON`, never both. |
+| `GEMINI_API_KEY` | Create it in [Google AI Studio](https://aistudio.google.com/apikey) for `LLM_DRIVER=direct`. Managed Functions use `LLM_DRIVER=cloud`, `FUNCTIONS_BASE_URL`, and `CLOUD_AI_SHARED_TOKEN` instead. |
+| `AUTH_JWT_SECRET`, `UPLOAD_ENCRYPTION_KEY` | For a fresh setup, generate two different secrets with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Never replace an upload key on an existing store without migrating the files it protects. |
+| `STORAGE_DRIVER`, `FIREBASE_STORAGE_BUCKET` | Use `local` for encrypted file storage on your own development machine. For `firebase`, provision a bucket in the intended Firebase project first and use its exact name. A bucket name alone does not enable uploads. |
+| `MFA_ENABLED`, `FIREBASE_PHONE_AUTH` | Configured Firebase uses `MFA_ENABLED=true`, with `AUTH_OTP_DEV_DELIVERY=false`. Phone verification needs Firebase Phone Auth; staff authenticator enrollment is separate. |
 
-Staff roles require TOTP MFA; seeded secrets are written to `userMfa/{uid}`. For local testing, print a current code with `npm run mfa -- user_doctor_1` (replace the UID as needed).
+```sh
+npm run dev:all -- --configured
+```
 
-## Environment
+The configured web app normally opens at `http://127.0.0.1:5173`. Start without `-- --configured` if you want incomplete local settings to fall back to the isolated showcase. Provider outages and production never switch a running configured app to demo. A successful startup checks configuration shape, not provider health.
 
-Copy `.env.example` to `.env`. Never commit real values.
+### Sign-in security
 
-| Variable | Purpose |
-|---|---|
-| `NODE_ENV`, `PORT`, `HOST`, `TRUST_PROXY` | Runtime and reverse proxy |
-| `PERSISTENCE`, `AUTH_PROVIDER` | `firestore`/`local`, `firebase`/`local` |
-| `AUTH_JWT_SECRET`, `UPLOAD_ENCRYPTION_KEY` | Required in production (32/64 hex chars) |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` | Firebase Admin credential |
-| `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY` | Project and Web API key (phone OTP) |
-| `FIREBASE_PHONE_AUTH` | Enables real Firebase phone OTP; required in production |
-| `FIREBASE_STORAGE_BUCKET`, `STORAGE_DRIVER=firebase` | Encrypted original uploads in Firebase Storage |
-| `LLM_DRIVER=cloud`, `FUNCTIONS_BASE_URL` | Gemini/RAG calls through Cloud Functions |
-| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL` | Used by Cloud Functions (and direct local mode) |
-| `CORS_ORIGINS`, `PUBLIC_BASE_URL` | Allowed origins and links in QR messages |
-| `AUTH_OTP_DEV_DELIVERY` | Must be false in production |
-| `BACKUP_DIR`, `ARCHIVE_AFTER_DAYS` | Backup location and record archival threshold |
-| rate-limit/TTL variables | See `.env.example` for all defaults |
+- All six roles can open **Settings → Change password** and update their own password after confirming the current one. The app ends existing sessions; enrolled PINs, passkeys, and authenticators stay in place.
+- Any account can opt in to a separate sign-in PIN under **Settings**. The PIN is an additional check after the password, not two-factor authentication. Changing it requires the current password and signs out existing sessions.
+- Staff can add a passkey under **Settings** after signing in with their existing authenticator and re-entering their password. Once enrolled, that account signs in with the passkey instead of its old authenticator code. Add a second passkey before relying on the first. Accounts that have not enrolled still use the old authenticator so they are not locked out during migration.
+- Passkeys are bound to the exact configured `PUBLIC_BASE_URL` origin. Use that address in the browser (localhost for a local setup, HTTPS for a hosted setup). A different host is not interchangeable. Do not share a service-account key or relax session and verification settings to work around an enrollment error.
 
-Production startup fails closed if any required variable is missing or demo delivery/rate-limit bypass is enabled.
+## What to try
 
-## Scripts
+- **Patient:** Share or revoke scoped consent, view results, select a pharmacy, and manage Emergency ID details and active links.
+- **Clinician:** Work with records and prescriptions only within active, scoped authorization. Review extracted data and AI assistance before acting.
+- **Lab and pharmacy:** Publish authorized results or fulfill assigned prescriptions inside the right organization.
+- **Hospital and platform admins:** Manage organizations, staff, and permitted integrations. An admin role does not confer routine chart access.
+- **Emergency responder:** Open an active emergency link to see only patient-approved emergency fields. Quick Answers provide general first-aid information. Ask AI does not unlock the chart; it must not guess at unshared details. Arabic read-aloud depends on installed device voices and starts only when requested.
 
-| Command | Purpose |
-|---|---|
-| `npm start` | Start API only |
-| `npm run dev:all` | Start API + frontend in API mode |
-| `npm run seed` / `seed:guidelines` | Idempotent synthetic cohort / first-aid KB |
-| `npm run test:ocr`, `test:ocr:accuracy` | OCR smoke/accuracy |
-| `npm run demo` | 12-flow end-to-end API walkthrough |
-| `npm run perf:smoke` | Measured NFR subset → `docs/PERFORMANCE.md` (local only) |
-| `npm run backup`, `restore:backup -- <file> --confirm` | Encrypted backup/restore |
-| `npm run archive:records` | Move aged records to `archived` state |
-| `npm run purge:deletions` | Process due EDP erasure requests |
-| `npm run set:admin -- <email>` | Promote an account to admin |
-| `npm test`, `npm run lint` | Backend tests/lint |
-| `cd frontend && npm test`, `npm run build`, `npm run test:e2e` | Frontend tests/build/Playwright |
+## Verify changes
 
-## Testing
+```sh
+npm run lint
+npm test
+npm --prefix frontend test
+npm --prefix frontend run build
+npm --prefix frontend exec -- playwright install chromium webkit
+npm --prefix frontend run test:e2e
+npm run check:release-secrets
+```
 
-- Backend: Vitest + Supertest integration and unit tests (RBAC, authorization matrix, MFA, OTP, audit, ingestion, fulfillment, doctor chat, backup/restore).
-- Frontend: Vitest unit tests and Playwright desktop/tablet/mobile flows (slow network, network errors, session expiry).
-- CI installs, lints, type-checks, tests, builds, runs Playwright, scans secrets, and lints Cloud Functions.
+The browser suite starts its own API and preview on ports 3000 and 4173. Stop development servers on those ports first. Build output is subject to TypeScript and initial bundle limits. The [CI workflow](.github/workflows/ci.yml) also runs a production dependency audit, OCR checks, and a history secret scan. A local preflight is not a substitute for those hosted checks.
 
-## Deployment (Firebase Blaze)
+`npm run test:live` is offline unless passed `-- --live`. Only test external providers using an authorized staging project and fictional data. See the [project map](documentation/PROJECT-MAP.md), [role matrix](documentation/ROLE-MATRIX.md), [API routes](documentation/BACKEND-ROUTES.md), [AI limits](documentation/AI-SCOPE.md), and [device checks](documentation/MOBILE-DEVICE-CHECKLIST.md) for operational details.
 
-1. Create a Firebase project on Blaze; enable Firestore, Authentication (Email/Password + Phone), Storage and Cloud Functions.
-2. Create a service account with Firestore/Storage/Admin privileges; supply it via `FIREBASE_SERVICE_ACCOUNT_JSON` (preferred in hosting) or a gitignored file path in `GOOGLE_APPLICATION_CREDENTIALS`.
-3. Set the variables in the table above, especially `FIREBASE_API_KEY`, `FIREBASE_PHONE_AUTH=true`, `FIREBASE_STORAGE_BUCKET`, `STORAGE_DRIVER=firebase`, `LLM_DRIVER=cloud`, `FUNCTIONS_BASE_URL`, and production secrets.
-4. Deploy functions: `npm --prefix functions ci && npm --prefix functions run deploy`.
-5. Deploy rules/indexes: `firebase deploy --only firestore:rules,firestore:indexes`.
-6. Build the frontend (`npm --prefix frontend run build`) and deploy `frontend/dist` with Firebase Hosting or another static host; configure rewrites to `index.html`.
-7. Run `npm run seed` only for a local or demo environment; never seed synthetic accounts in production.
-
-## Known limitations
-
-- Firebase resources, real phone OTP delivery, FCM push and native vector indexes require your credentials and deployment; they are not verifiable in CI.
-- Aspirational NFRs (uptime, large-scale concurrency, Egypt-region hosting, penetration testing) are not claimed as verified.
-- Mobile/tablet behavior is covered by Playwright emulation; real device/NFC hardware testing remains manual.
-- Drug-interaction validation is intentionally out of scope (requires a licensed drug database and clinical governance).
+Before using real data, independently verify provider permissions, storage, indexes, backups, privacy obligations, clinical content, and physical-device behavior. The repository does not include a project-wide license; the bundled font has its own [license](frontend/public/fonts/OFL.txt).

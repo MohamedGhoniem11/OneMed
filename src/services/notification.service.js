@@ -4,7 +4,7 @@ import { sendToUser } from "./fcm.service.js";
 
 const COLLECTION = "notifications";
 
-export async function notify({ userId, title, body = "", type = "system" }) {
+export async function notify({ userId, title, body = "", type = "system", inAppOnly = false }) {
   if (!userId) return null;
   const saved = await getStore().add(COLLECTION, {
     userId,
@@ -14,7 +14,8 @@ export async function notify({ userId, title, body = "", type = "system" }) {
     read: false,
     createdAt: new Date(),
   });
-  await sendToUser(userId, { title, body }).catch(() => {});
+  // Push is a generic alert, not a copy of an in-app notification.
+  if (!inAppOnly) await sendToUser(userId).catch(() => {});
   return saved;
 }
 

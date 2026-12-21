@@ -1,0 +1,17 @@
+.care-record-detail { display:grid; gap:.65rem; min-inline-size:0; overflow-wrap:anywhere; }
+.care-record-detail h3, .care-record-detail p, .care-record-detail dl, .care-record-detail dd { margin:0; }
+.care-record-detail p { white-space:pre-wrap; }
+.care-record-detail dl { display:grid; grid-template-columns:minmax(6rem,auto) minmax(0,1fr); gap:.35rem .6rem; }
+.care-record-detail dt { font-weight:700; }
+.care-record-detail table { inline-size:100%; border-collapse:collapse; table-layout:fixed; }
+.care-record-detail th, .care-record-detail td { border-block-end:1px solid var(--line); padding:.42rem; text-align:start; }
+.care-record-detail thead th { background:var(--soft); }
+.care-record-detail > .btn { justify-self:start; }
+@media (max-width:480px) {
+  .care-record-detail table,.care-record-detail tbody,.care-record-detail tr { display:block; }
+  .care-record-detail thead { position:absolute; inline-size:1px; block-size:1px; clip-path:inset(50%); overflow:hidden; }
+  .care-record-detail tr { border:1px solid var(--line); border-radius:.4rem; margin-block:.35rem; }
+  .care-record-detail th[scope="row"] { display:block; background:var(--soft); }
+  .care-record-detail td { display:flex; justify-content:space-between; gap:.5rem; }
+  .care-record-detail td::before { content:attr(data-label); color:var(--muted); }
+}

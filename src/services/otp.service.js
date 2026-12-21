@@ -8,9 +8,7 @@ import { sendPhoneCode, verifyPhoneCode } from "./otp-delivery.service.js";
  * Registration OTP challenges (R2/R3, OQ14).
  *
  * Codes are six digits, hashed at rest, single-use, attempt-capped, and expire.
- * Delivery is a port: the dev adapter returns/logs the code only outside
- * production (or when explicitly enabled for a controlled demo). A real email
- * adapter can be added without changing callers.
+ * The synthetic response adapter is only enabled in isolated backend tests.
  */
 
 const CHALLENGES = "otpChallenges";
@@ -40,6 +38,7 @@ async function expirePrevious(userId, purpose) {
 }
 
 export async function createOtpChallenge({ userId, email, phone = "", purpose = "registration", name = "" }) {
+  if (!env.mfaEnabled) throw httpError(404, "Not found");
   const useFirebase = env.firebasePhoneAuth && !env.authOtpDevDelivery;
   if (!useFirebase && !env.authOtpDevDelivery) {
     throw httpError(503, "OTP delivery is not configured. Configure Firebase phone Auth.");
@@ -73,19 +72,18 @@ export async function createOtpChallenge({ userId, email, phone = "", purpose = 
     delivery: delivery.provider,
   });
 
-  if (!useFirebase) console.log(`[auth] Dev OTP for ${email || phone} (${purpose}): ${code}`);
-
   return {
     challengeId,
     purpose,
     expiresAt: expiresAt.toISOString(),
-    // Dev codes are returned only for the explicit local demo mode.
+    // Synthetic codes only exist in isolated tests.
     ...(!useFirebase && env.authOtpDevDelivery ? { devCode: code } : {}),
     delivery: delivery.provider,
   };
 }
 
 export async function verifyOtpChallenge({ challengeId, code, purpose = "registration" }) {
+  if (!env.mfaEnabled) throw httpError(404, "Not found");
   const challenge = await getStore().get(CHALLENGES, challengeId);
   if (!challenge || challenge.purpose !== purpose) {
     throw httpError(400, "Invalid verification challenge");
@@ -107,6 +105,9 @@ export async function verifyOtpChallenge({ challengeId, code, purpose = "registr
     return { ...challenge, providerUid: provider.uid, providerIdToken: provider.idToken };
   }
 
+  if (!env.authOtpDevDelivery || challenge.provider !== "dev-response") {
+    throw httpError(400, "Invalid verification challenge");
+  }
   const expected = Buffer.from(challenge.codeHash, "hex");
   const actual = Buffer.from(hash(challengeId, challenge.codeSalt, String(code)), "hex");
   const valid = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);

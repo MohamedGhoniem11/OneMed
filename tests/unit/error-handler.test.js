@@ -42,12 +42,18 @@ describe("error handling", () => {
     const response = await request(app).get("/boom").set("X-Request-Id", "trace-500").expect(500);
     expect(response.body).toEqual({ message: "Internal Server Error", requestId: "trace-500" });
     expect(JSON.stringify(response.body)).not.toContain("super-secret");
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining("[trace-500]"), expect.any(Error));
+    expect(spy).toHaveBeenCalledWith("OneMed API request failed.", { status: 500 });
+    expect(JSON.stringify(spy.mock.calls)).not.toContain("super-secret");
+    expect(JSON.stringify(spy.mock.calls)).not.toContain("trace-500");
+    const ordinary = await request(app).get("/boom").expect(500);
+    expect(spy).toHaveBeenLastCalledWith("OneMed API request failed.", {
+      status: 500, requestId: ordinary.body.requestId,
+    });
   });
 
   it("returns a JSON 404", async () => {
     const app = buildApp();
     const response = await request(app).get("/nope").expect(404);
-    expect(response.body.message).toContain("not found");
+    expect(response.body).toEqual({ message: "Route not found", requestId: response.headers["x-request-id"] });
   });
 });

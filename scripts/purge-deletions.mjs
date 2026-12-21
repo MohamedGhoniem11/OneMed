@@ -1,65 +1,80 @@
-/**
- * EDP right-to-erasure purge job. Processes deletion requests whose 30-day
- * window has elapsed, removes stored clinical data and encrypted originals,
- * and revokes the account. The append-only access log is retained for legal
- * integrity and must contain no clinical payload (documented limitation).
- * Run daily from a scheduler (cron / Cloud Scheduler in production).
- */
-import "dotenv/config";
-import { getStore } from "../src/store/index.js";
-import { deleteEncryptedFile } from "../src/services/file-storage.service.js";
-import { env } from "../src/config/env.js";
-import { getIdp } from "../src/auth/index.js";
-import { appendAudit } from "../src/services/audit.service.js";
-import { revokeUserSessions } from "../src/services/session.service.js";
+/** Run only against an explicitly confirmed disposable synthetic database. */
+import fs from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { DELETION_AUDIT_TYPE, purgeSyntheticRequest } from "../src/services/deletion.service.js";
+import { SYNTHETIC } from "./seed.mjs";
 
-const store = getStore();
-const COLLECTIONS = ["records", "prescriptions", "consents", "notifications", "conversations", "emergencyQr", "nfcTokens", "connectionTokens", "fulfillmentLinks", "emergencyOverrides", "uploads", "deviceTokens", "aiIssues"];
-
-async function deleteWhere(collection, field, value) {
-  const { items } = await store.query(collection, { where: [{ field, op: "==", value }], limit: 500 });
-  await Promise.all(items.map((row) => store.delete(collection, row.id)));
-  return items;
+function isSamePath(left, right) {
+  return path.relative(left, right) === "";
 }
 
-async function purgePatient(patientId) {
-  // Encrypted originals must be removed from disk, not just their metadata.
-  const uploads = await deleteWhere("uploads", "patientId", patientId);
-  for (const upload of uploads) await deleteEncryptedFile(upload);
-  for (const collection of COLLECTIONS.filter((c) => c !== "uploads")) {
-    const field = ["deviceTokens", "authSessions", "userMfa", "users", "aiIssues"].includes(collection) ? "userId" : "patientId";
-    await deleteWhere(collection, field, patientId);
+export async function verifySyntheticErasureTarget(directory, env, fileSystem = fs) {
+  if (env.isProduction || env.persistence !== "local" || env.authProvider !== "local" || env.storageDriver !== "local") {
+    throw new Error("An explicit local-only synthetic target is required.");
   }
+  const selected = path.resolve(directory);
+  if (!isSamePath(selected, env.localDataDir) || !isSamePath(path.dirname(selected), path.join(env.projectRoot, "data"))
+      || !/^erasure-sandbox-[a-zA-Z0-9_-]+$/.test(path.basename(selected))
+      || !isSamePath(path.join(selected, "uploads"), env.uploadDir)) {
+    throw new Error("Configure a dedicated erasure-sandbox data folder and its own upload directory.");
+  }
+  const dbFile = path.join(selected, "local-db.json");
+  if (!isSamePath(await fileSystem.realpath(selected), selected) || !isSamePath(await fileSystem.realpath(dbFile), dbFile)
+      || !(await fileSystem.stat(dbFile)).isFile()) {
+    throw new Error("The selected synthetic database must be an ordinary, existing local file.");
+  }
+  return selected;
+}
 
-  // Conversations can be indexed by either participant; delete both directions.
-  const conversationIds = new Set();
-  for (const field of ["patientId", "otherUserId"]) {
-    const { items } = await store.query("conversations", { where: [{ field, op: "==", value: patientId }], limit: 500 });
-    items.forEach((c) => conversationIds.add(c.id));
-  }
-  for (const id of conversationIds) {
-    await deleteWhere("messages", "conversationId", id);
-    await store.delete("conversations", id).catch(() => {});
-  }
-
-  await revokeUserSessions(patientId).catch(() => {});
-  await getIdp().deleteUser(patientId).catch(() => {});
-  await store.delete("userMfa", patientId).catch(() => {});
-  await store.delete("patients", patientId).catch(() => {});
-  await store.delete("users", patientId).catch(() => {});
+export function parseErasureArgs(args) {
+  const [confirmation, directory, requestId, patientId, ...extra] = args;
+  return confirmation === "--confirm-synthetic-erasure" && directory && requestId && patientId && !extra.length
+    ? { directory, requestId, patientId }
+    : null;
 }
 
 async function main() {
-  const now = new Date();
-  const { items } = await store.query("deletionRequests", { limit: 500 });
-  let purged = 0;
-  for (const request of items.filter((r) => r.status === "pending" && new Date(r.dueAt) <= now)) {
-    await purgePatient(request.patientId);
-    await store.update("deletionRequests", request.id, { status: "completed", completedAt: now });
-    await appendAudit({ action: "deletion_completed", resourceType: "patient", resourceId: request.patientId, patientId: request.patientId, actorRole: "system" });
-    purged += 1;
+  const parsed = parseErasureArgs(process.argv.slice(2));
+  if (!parsed) {
+    console.error("Usage: npm run purge:deletions -- --confirm-synthetic-erasure <data-dir> <request-id> <fixture-patient-id>");
+    process.exitCode = 1;
+    return;
   }
-  console.log(`Deletion purge complete: ${purged} processed (upload dir: ${env.uploadDir})`);
+  const { directory, requestId, patientId } = parsed;
+  const fixture = SYNTHETIC.users.find((user) => user.role === "patient" && user.uid === patientId);
+  if (!fixture) throw new Error("The requested subject is not a supported seed fixture.");
+  const { env } = await import("../src/config/env.js");
+  const selected = await verifySyntheticErasureTarget(directory, env);
+  const [{ getStore }, { getIdp }, { appendAudit, auditReference }, { deleteEncryptedFile }] = await Promise.all([
+    import("../src/store/index.js"), import("../src/auth/index.js"),
+    import("../src/services/audit.service.js"), import("../src/services/file-storage.service.js"),
+  ]);
+  // Use only an offline disposable store; a running API caches its own JSON
+  // state independently. This lock serializes purge workers for this folder.
+  const lock = path.join(selected, ".one-med-erasure.lock");
+  const handle = await fs.open(lock, "wx");
+  let outcome;
+  try {
+    outcome = await purgeSyntheticRequest({
+      store: getStore(),
+      requestId,
+      expectedPatientId: fixture.uid,
+      expectedEmail: fixture.email,
+      deleteOriginal: (upload) => deleteEncryptedFile(upload),
+      removeIdentity: (id) => getIdp().deleteUser(id),
+      appendAudit,
+      auditResourceRef: (id) => auditReference("resource:" + DELETION_AUDIT_TYPE, id),
+    });
+  } finally {
+    try { await handle.close(); } finally { await fs.unlink(lock); }
+  }
+  console.log(outcome.status === "completed" ? "Synthetic erasure completed." : "Synthetic erasure was already completed.");
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(() => {
+    console.error("Synthetic erasure was not confirmed by this command. Check the target, request, and lock before retrying.");
+    process.exitCode = 1;
+  });
+}

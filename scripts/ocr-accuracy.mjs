@@ -3,6 +3,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { extractText, terminateOcr } from "../src/services/ocr.service.js";
 import { parse } from "../src/services/prescription.parser.js";
+import { requireLocalLanguages, runCorpus } from "./ocr-corpus.mjs";
+
+await requireLocalLanguages();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = path.resolve(__dirname, "./fixtures");
@@ -129,3 +132,6 @@ if (failures.length) {
 } else {
   console.log(`\nPASS: ${results.length}/${results.length} fixtures met both metrics.`);
 }
+
+const corpus = await runCorpus();
+if (corpus.baselineMatches < 83 || corpus.extraRows || corpus.failed) process.exitCode = 1;

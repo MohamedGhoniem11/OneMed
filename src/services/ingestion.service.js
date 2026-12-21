@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
 import { validate } from "../utils/schema.js";
@@ -5,17 +6,68 @@ import { env } from "../config/env.js";
 import { manualRecordSchema, recordSchema, reviewSchema } from "../schemas/record.schema.js";
 import { auditRequest } from "./audit.service.js";
 import { extractText as ocrText } from "./ocr.service.js";
-import { extractPdfText, rasterizePdf } from "./pdf.service.js";
+import { extractPdfText } from "./pdf.service.js";
+import { unambiguousDocumentDate } from "./document-text.js";
 import { normalizeCsv, normalizeDicom, normalizeJson, normalizeOcrText, normalizeType, toNumber, flagFor } from "./normalization.service.js";
 import { saveEncrypted, sha256 } from "./file-storage.service.js";
-import { canReadPatient } from "../middleware/consent.js";
-import { allowedPatientsFor, isSelfOrAdminUser } from "./consent.service.js";
+import { authorizedPatientIds, authorizedPatientGroups, patientAccessKind, requireLabInstitution } from "../middleware/consent.js";
+import { hospitalReadable, hospitalRecordView } from "./hospital-consent.service.js";
+import { isPublishedRecord } from "../utils/clinical-values.js";
 import { can } from "../constants/permissions.js";
 import { awardForUpload } from "./credit.service.js";
 import { notify } from "./notification.service.js";
+import { effectiveOrganizationStatus, organizationType } from "./organization-policy.service.js";
 
 const RECORDS = "records";
+const DRAFTS = "recordDrafts";
 const PATIENTS = "patients";
+const LAB_RESULT_TYPES = ["lab", "imaging"];
+const REVIEW_DATE_FORMATS = new Set(["ocr", "pdf", "pdf_ocr", "text"]);
+const draftSchema = {
+  ...recordSchema, fields: { ...recordSchema.fields, observedAt: { type: "timestamp" } },
+};
+
+function clinicalInstitution(req, suppliedId) {
+  const institutionId = req.user.role === "lab_staff"
+    ? requireLabInstitution(req)
+    : req.affiliation?.institutionId || null;
+  if (suppliedId && suppliedId !== institutionId) throw httpError(403, "Institution is outside your affiliation");
+  return institutionId;
+}
+
+function organizationWriteRef(req) {
+  return req.affiliation?.institutionId ? [["institutions", req.affiliation.institutionId]] : [];
+}
+
+function requireCurrentCareOrganization(req, row) {
+  if (req.affiliation?.institutionId && effectiveOrganizationStatus(row, organizationType(row)) !== "active") {
+    throw httpError(403, "Institution is inactive");
+  }
+}
+
+function checkLabResultType(req, type) {
+  if (req.user.role === "lab_staff" && !LAB_RESULT_TYPES.includes(type)) {
+    throw httpError(403, "Lab staff may only process laboratory or imaging results");
+  }
+}
+
+function limitedToLab(req, record, institutionId = null) {
+  return req.user.role !== "lab_staff"
+    || (record.institutionId === institutionId && LAB_RESULT_TYPES.includes(record.type));
+}
+
+function canReviewDraft(req, record) {
+  if (req.user.role === "lab_staff") return true; // caller also checks tenant and current consent
+  const institutionId = req.affiliation?.institutionId;
+  return req.user.role === "doctor" && (record.uploadedBy === req.user.uid
+    || (institutionId && record.institutionId === institutionId));
+}
+
+async function authorizeClinicalRecord(req, record, { allowHospital = false } = {}) {
+  const institutionId = req.user.role === "lab_staff" ? requireLabInstitution(req) : null;
+  if (!limitedToLab(req, record, institutionId)) throw httpError(403, "Record is outside your laboratory scope");
+  return patientAccessKind(req, record.patientId, { allowLab: true, allowHospital });
+}
 
 async function requirePatient(patientId) {
   if (!patientId) throw httpError(400, "patientId is required");
@@ -26,7 +78,7 @@ async function requirePatient(patientId) {
 
 function withStatus(values) {
   if (values.some((v) => ["high", "low", "abnormal"].includes(v.flag))) return "abnormal";
-  if (values.length) return "normal";
+  if (values.length && values.every(v => v.flag === "normal")) return "normal";
   return "unknown";
 }
 
@@ -36,20 +88,21 @@ function normalizeManualValues(values = []) {
     if (!v.name || value === null) throw httpError(400, "Every value needs a name and a number");
     const low = v.referenceLow ?? null;
     const high = v.referenceHigh ?? null;
+    if (low != null && high != null && low >= high) throw httpError(400, "Invalid reference range");
     return {
       name: String(v.name).trim(),
       value,
       unit: v.unit ?? null,
       referenceLow: low,
       referenceHigh: high,
-      flag: v.flag || flagFor(value, low ?? undefined, high ?? undefined),
+      flag: low == null && high == null ? (v.flag || null) : flagFor(value, low, high),
     };
   });
 }
 
 function lifecycleSteps(normalized, hasUpload) {
   const steps = ["validating"];
-  if (hasUpload && ["ocr", "pdf", "pdf_scan", "image"].includes(normalized.sourceFormat)) steps.push("ocr_processing");
+  if (hasUpload && ["ocr", "pdf", "pdf_ocr", "image"].includes(normalized.sourceFormat)) steps.push("ocr_processing");
   steps.push("normalizing");
   if (hasUpload) steps.push("encrypted");
   steps.push("stored");
@@ -63,7 +116,7 @@ async function persistNormalized({ req, patientId, normalized, meta = {} }) {
   const body = {
     lifecycleHistory: history,
     patientId,
-    institutionId: req.user?.institutionId || req.affiliation?.institutionId || meta.institutionId || null,
+    institutionId: req.affiliation?.institutionId || null,
     type: normalized.type,
     title: normalized.title,
     summary: normalized.summary || "",
@@ -77,20 +130,19 @@ async function persistNormalized({ req, patientId, normalized, meta = {} }) {
     checksum: meta.checksum || null,
     confidence: normalized.confidence ?? null,
     reviewed: !normalized.needsReview,
-    observedAt: normalized.observedAt || new Date().toISOString(),
+    observedAt: normalized.observedAt ?? (normalized.needsReview ? null : new Date().toISOString()),
   };
-  const clean = validate(recordSchema, body);
-  const record = await getStore().add(RECORDS, {
-    ...clean,
-    uploadedBy: req.user?.uid || null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
-  if (!normalized.needsReview) {
-    await awardForUpload(req.user, { resourceId: record.id });
-    await notify({ userId: patientId, title: "New lab result available", body: record.title || "A new result was added to your record", type: "lab" });
-    if (req.user?.uid) await notify({ userId: req.user.uid, title: "Upload linked to patient", body: record.title || "Your upload was linked successfully", type: "upload" });
-  }
+  const clean = validate(normalized.needsReview ? draftSchema : recordSchema, body);
+  const organization = organizationWriteRef(req);
+  const [record] = await getStore().patchTogether(
+    [[normalized.needsReview ? DRAFTS : RECORDS, randomUUID()], ...organization],
+    (_current, currentOrganization) => {
+      requireCurrentCareOrganization(req, currentOrganization);
+      return [{ ...clean, uploadedBy: req.user?.uid || null, createdAt: new Date(), updatedAt: new Date() },
+        ...organization.map(() => null)];
+    },
+  );
+  if (!normalized.needsReview) await notifyVerified(req, record);
   await auditRequest(req, {
     action: "record_ingested",
     resourceType: "record",
@@ -106,10 +158,19 @@ async function persistNormalized({ req, patientId, normalized, meta = {} }) {
   return record;
 }
 
+async function notifyVerified(req, record) {
+  const { patientId } = record;
+  await awardForUpload(req.user, { resourceId: record.id });
+  await notify({ userId: patientId, title: "OneMed update", body: "Open OneMed to view it.", type: "lab" });
+  if (req.user?.uid) await notify({ userId: req.user.uid, title: "OneMed update", body: "Open OneMed to view it.", type: "upload" });
+}
+
 /** Manual entry: staff types the values, so no review gate is needed. */
 export async function ingestManual(req) {
   const body = validate(manualRecordSchema, req.body);
-  await requirePatient(body.patientId);
+  clinicalInstitution(req, body.institutionId);
+  await requirePatient(req.patientId);
+  checkLabResultType(req, body.type);
   const values = normalizeManualValues(body.data?.values || []);
   if (!values.length) throw httpError(400, "At least one measured value is required");
   const normalized = {
@@ -123,48 +184,32 @@ export async function ingestManual(req) {
     needsReview: false,
     sourceFormat: "manual",
   };
-  return persistNormalized({ req, patientId: body.patientId, normalized, meta: { institutionId: body.institutionId } });
+  return persistNormalized({ req, patientId: req.patientId, normalized });
 }
 
 function detectFormat(file) {
   const name = String(file.originalname || "").toLowerCase();
   const mime = String(file.mimetype || "").toLowerCase();
-  if (mime.startsWith("image/")) return "image";
+  if (/^image\/(png|jpe?g|webp|bmp|tiff?)$/.test(mime) || /\.(png|jpe?g|webp|bmp|tiff?)$/.test(name)) return "image";
   if (name.endsWith(".pdf") || mime === "application/pdf") return "pdf";
-  if (name.endsWith(".dcm") || mime === "application/dicom") return "dicom";
+  if (/\.(dcm|dicom)$/.test(name) || mime === "application/dicom") return "dicom";
   if (name.endsWith(".csv") || mime === "text/csv") return "csv";
   if (name.endsWith(".json") || mime.includes("json") || name.endsWith(".fhir")) return "json";
   if (name.endsWith(".txt") || mime.startsWith("text/")) return "text";
-  throw httpError(400, "Unsupported file type. Use PDF, image, CSV, JSON/FHIR, DICOM or text.");
+  throw httpError(415, "Unsupported file type. Use PDF, image, CSV, JSON/FHIR, DICOM or text.");
 }
 
 async function parseFile(file) {
   const format = detectFormat(file);
   if (format === "image") {
     const ocr = await ocrText(file.buffer);
+    if (!ocr.text) throw httpError(422, "No readable text. Try a clearer image or enter the values manually.");
     return normalizeOcrText(ocr.text, { confidence: ocr.confidence, sourceFormat: "ocr" });
   }
   if (format === "pdf") {
-    const { text } = await extractPdfText(file.buffer);
-    if (!text.trim()) {
-      // Scanned PDF: rasterize pages and run the same OCR pipeline as images.
-      try {
-        const pages = await rasterizePdf(file.buffer);
-        const results = [];
-        for (const png of pages) results.push(await ocrText(png));
-        const combined = results.map((r) => r.text).filter(Boolean).join("\n");
-        const confidence = results.length ? Math.min(...results.map((r) => r.confidence)) : 0;
-        if (combined.trim()) return normalizeOcrText(combined, { confidence, sourceFormat: "pdf_ocr" });
-      } catch {
-        // Fall through to manual review if rasterization/OCR is unavailable.
-      }
-      return {
-        type: "lab", title: "Scanned PDF (manual entry required)", summary: "OCR could not extract values",
-        observedAt: new Date().toISOString(), data: { values: [] }, status: "needs_review",
-        confidence: null, needsReview: true, sourceFormat: "pdf_scan",
-      };
-    }
-    return normalizeOcrText(text, { confidence: 100, sourceFormat: "pdf" });
+    const result = await extractPdfText(file.buffer);
+    if (!result.text) throw httpError(422, "No readable text. Try a clearer PDF or enter the values manually.");
+    return normalizeOcrText(result.text, result);
   }
   if (format === "dicom") return normalizeDicom(file.buffer);
   const text = file.buffer.toString("utf8");
@@ -173,7 +218,7 @@ async function parseFile(file) {
     try { return normalizeJson(text); }
     catch (error) {
       if (error?.status) throw error;
-      throw httpError(400, `Invalid JSON/FHIR document: ${error.message}`);
+      throw httpError(400, "Invalid JSON/FHIR document.");
     }
   }
   return normalizeOcrText(text, { confidence: 100, sourceFormat: "text" });
@@ -183,19 +228,23 @@ async function parseFile(file) {
 export async function ingestFile(req) {
   const file = req.file;
   if (!file) throw httpError(400, "A file is required (multipart field: file)");
-  if (file.size > env.uploadMaxBytes) throw httpError(400, `File exceeds the ${env.uploadMaxMb}MB limit`);
-  const patientId = req.body?.patientId || req.params?.patientId;
+  if (!file.buffer?.length) throw httpError(400, "The document is empty.");
+  if (file.size > env.uploadMaxBytes) throw httpError(413, "The document exceeds the upload size limit.");
+  const patientId = req.patientId;
+  const institutionId = clinicalInstitution(req, req.body?.institutionId);
   await requirePatient(patientId);
 
   const checksum = sha256(file.buffer);
-  const normalized = await parseFile(file);
+  const parsed = await parseFile(file);
+  checkLabResultType(req, parsed.type);
+  const normalized = { ...parsed, needsReview: true, status: "needs_review" };
   const upload = await saveEncrypted({
     buffer: file.buffer,
     patientId,
     filename: file.originalname,
     mimeType: file.mimetype,
     uploadedBy: req.user?.uid,
-    institutionId: req.user?.institutionId,
+    institutionId,
     checksum,
     format: normalized.sourceFormat,
   });
@@ -205,70 +254,145 @@ export async function ingestFile(req) {
     normalized,
     meta: { uploadId: upload.id, originalFilename: file.originalname, checksum },
   });
-  return { record, upload, warnings: normalized.needsReview ? ["Low confidence or no structured values; manual review required"] : [] };
+  const warnings = ["Verify patient, date and extracted fields before publication."];
+  if (normalized.data?.fieldStatus?.date !== undefined && normalized.data.fieldStatus.date !== "detected") {
+    warnings.push("A clear observation date was not found. Enter the verified date before publication.");
+  }
+  if (normalized.data?.unparsedRows) warnings.push("Some possible result rows could not be read. Compare with the original.");
+  return { record, upload, warnings };
 }
 
-/** Human verification of a low-confidence extraction before it becomes visible. */
+/** New uploads are kept out of all clinical queries until a writer confirms.
+ * Older installations also have unverified rows in records itself. */
 export async function reviewRecord(req) {
   const id = req.params.id;
-  const record = await getStore().get(RECORDS, id);
+  const store = getStore();
+  const draft = await store.get(DRAFTS, id);
+  const record = draft || await store.get(RECORDS, id);
   if (!record) throw httpError(404, "Record not found");
-  if (record.status !== "needs_review" && record.lifecycle !== "manual_review") {
-    throw httpError(409, "Only records awaiting review can be verified");
-  }
-  await canReadPatient(req, record.patientId, { scope: "records" });
+  await authorizeClinicalRecord(req, record);
+  if (!canReviewDraft(req, record)) throw httpError(403, "Record review is outside your clinical scope");
   const body = validate(reviewSchema, req.body);
+  const imaging = record.sourceFormat === "dicom";
+  if (!imaging && !body.values.length) throw httpError(400, "At least one measured value is required");
   const values = normalizeManualValues(body.values);
-  const updated = await getStore().update(RECORDS, id, {
-    data: { ...(record.data || {}), values },
-    summary: values.map((v) => `${v.name}: ${v.value}${v.unit ? ` ${v.unit}` : ""}`).slice(0, 8).join("; "),
-    status: withStatus(values),
-    lifecycle: "accessible",
-    lifecycleHistory: [...(record.lifecycleHistory || []), { step: "accessible", at: new Date() }],
-    confidence: 100,
-    reviewed: true,
-    reviewedBy: req.user?.uid || null,
-    reviewNote: body.note || null,
-    updatedAt: new Date(),
+  const selectedDate = body.observedAt || record.observedAt;
+  if (!selectedDate && REVIEW_DATE_FORMATS.has(record.sourceFormat)) {
+    throw httpError(400, "Enter the verified observation date before publishing.");
+  }
+  const datePart = typeof selectedDate === "string" ? selectedDate.match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0] : null;
+  const observedAt = new Date(selectedDate);
+  if (!selectedDate || !Number.isFinite(observedAt.getTime())
+      || (typeof selectedDate === "string" && (!datePart || !unambiguousDocumentDate(datePart)))) {
+    throw httpError(400, "Invalid observation date.");
+  }
+  const organization = organizationWriteRef(req);
+  const [updated] = await store.patchTogether([[RECORDS, id], [DRAFTS, id], ...organization],
+    (published, pending, currentOrganization) => {
+    requireCurrentCareOrganization(req, currentOrganization);
+    const current = pending || published;
+    if (!current || current.patientId !== record.patientId || current.institutionId !== record.institutionId
+      || current.type !== record.type || current.uploadedBy !== record.uploadedBy || (pending && published)
+      || current.status !== "needs_review" || ["deleted", "archived"].includes(current.lifecycle)) {
+      throw httpError(409, "Only records awaiting review can be verified");
+    }
+    return [{
+      ...current, observedAt, createdAt: new Date(current.createdAt),
+      data: imaging ? { values, dicom: current.data.dicom } : { values },
+      summary: imaging ? current.summary : values.map((v) => `${v.name}: ${v.value}${v.unit ? ` ${v.unit}` : ""}`).slice(0, 8).join("; "),
+      status: withStatus(values),
+      lifecycle: "accessible",
+      lifecycleHistory: [...(current.lifecycleHistory || []).slice(-19), { step: "accessible", at: new Date() }],
+      reviewed: true,
+      reviewedBy: req.user.uid,
+      reviewNote: body.note || null,
+      updatedAt: new Date(),
+    }, pending ? { status: "published" } : null, ...organization.map(() => null)];
   });
   await auditRequest(req, {
-    action: "record_reviewed",
-    resourceType: "record",
-    resourceId: id,
-    patientId: record.patientId,
-    metadata: { values: values.length },
+    action: "record_reviewed", resourceType: "record", resourceId: id,
+    patientId: record.patientId, metadata: { values: values.length },
   });
+  if (draft) await store.delete(DRAFTS, id);
+  await notifyVerified(req, updated);
   return updated;
 }
 
-/** List records the requester is allowed to see, hiding unreviewed data from patients. */
-export async function listVisibleRecords(req, { type, patientId, limit, lifecycle } = {}) {
-  const where = [];
-  if (patientId) where.push({ field: "patientId", op: "==", value: patientId });
-  if (type) where.push({ field: "type", op: "==", value: normalizeType(type) });
-  const page = await getStore().query(RECORDS, {
-    where,
-    orderBy: [{ field: "observedAt", direction: "desc" }],
-    limit,
-  });
-  const permitted = await allowedPatientsFor(req, "records");
-  const items = page.items.filter((record) => {
-    if (record.lifecycle === "deleted") return false;
-    const archived = record.lifecycle === "archived";
-    if (lifecycle === "archived" ? !archived : archived) return false;
-    if (req.user.role === "patient" && (record.status === "needs_review" || record.lifecycle === "manual_review")) return false;
-    return isSelfOrAdminUser(req, record.patientId) || permitted === null || permitted.has(record.patientId);
-  });
-  return { items, nextCursor: page.nextCursor };
+function patientConditions(patientIds) {
+  // Keep Firestore disjunctions small and filter by permitted patients in the
+  // data query, not by truncating a global list and then checking permissions.
+  const conditions = [];
+  for (let i = 0; i < patientIds.length; i += 10) {
+    const ids = patientIds.slice(i, i + 10);
+    conditions.push(ids.length === 1
+      ? { field: "patientId", op: "==", value: ids[0] }
+      : { field: "patientId", op: "in", value: ids });
+  }
+  return conditions;
 }
 
-export async function getVisibleRecord(req, id) {
-  const record = await getStore().get(RECORDS, id);
+export async function listVisibleRecords(req, { type, patientId, limit = 30, lifecycle, startAfter } = {}) {
+  const institutionId = req.user.role === "lab_staff" ? requireLabInstitution(req) : null;
+  // Hospital permission is a separate read-only pathway for published results.
+  const allowHospital = lifecycle !== "archived";
+  let patientIds;
+  let hospitalOnly;
+  if (patientId !== undefined) {
+    if (typeof patientId !== "string" || !patientId.trim()) throw httpError(400, "patientId is invalid");
+    const access = await patientAccessKind(req, patientId, { allowLab: true, allowHospital });
+    req.patientId = patientId;
+    patientIds = [patientId];
+    hospitalOnly = new Set(access === "hospital" ? [patientId] : []);
+  } else {
+    const { direct, hospital } = await authorizedPatientGroups(req, { allowLab: true, allowHospital });
+    patientIds = [...new Set([...direct, ...hospital])];
+    hospitalOnly = new Set([...hospital].filter(id => !direct.has(id)));
+  }
+  if (!patientIds.length || (req.user.role === "patient" && lifecycle === "archived")) {
+    return { items: [], nextCursor: null };
+  }
+
+  const conditions = patientConditions(patientIds);
+  if (startAfter && conditions.length === 1) {
+    const cursor = await getStore().get(RECORDS, startAfter);
+    const cursorVisible = cursor && patientIds.includes(cursor.patientId)
+      && (!hospitalOnly.has(cursor.patientId) || hospitalReadable(cursor))
+      && limitedToLab(req, cursor, institutionId)
+      && (!type || cursor.type === normalizeType(type))
+      && (lifecycle === "archived" ? cursor.lifecycle === "archived" : isPublishedRecord(cursor));
+    if (!cursorVisible) throw httpError(400, "Invalid records cursor");
+  }
+  const where = [
+    ...(institutionId ? [{ field: "institutionId", op: "==", value: institutionId }] : []),
+    ...(type ? [{ field: "type", op: "==", value: normalizeType(type) }] : []),
+    ...(lifecycle === "archived" ? [{ field: "lifecycle", op: "==", value: "archived" }] : []),
+  ];
+  const pages = await Promise.all(conditions.map((condition) => getStore().query(RECORDS, {
+    where: [condition, ...where],
+    orderBy: [{ field: "observedAt", direction: "desc" }],
+    limit: limit + 1,
+    startAfter: conditions.length === 1 ? startAfter : undefined,
+  })));
+  const visible = pages.flatMap((page) => page.items).filter((record) => {
+    if (!limitedToLab(req, record, institutionId)) return false;
+    if (hospitalOnly.has(record.patientId)) return hospitalReadable(record);
+    if (lifecycle === "archived") return record.lifecycle === "archived";
+    return isPublishedRecord(record);
+  }).sort((a, b) => new Date(b.observedAt) - new Date(a.observedAt));
+  const items = visible.slice(0, limit).map(row => hospitalOnly.has(row.patientId) ? hospitalRecordView(row) : row);
+  return { items, nextCursor: conditions.length === 1 && visible.length > limit ? items.at(-1).id : null };
+}
+
+export async function getVisibleRecord(req, id, { allowHospital = false } = {}) {
+  const record = await getStore().get(RECORDS, id)
+    || (can(req.user.role, "records:write") && await getStore().get(DRAFTS, id));
   if (!record || record.lifecycle === "deleted") throw httpError(404, "Record not found");
-  if (req.user.role === "patient" && record.lifecycle === "archived") throw httpError(404, "Record not found");
-  await canReadPatient(req, record.patientId, { scope: "records" });
-  if (req.user.role === "patient" && (record.status === "needs_review" || record.lifecycle === "manual_review")) {
-    throw httpError(404, "Record not found");
+  const access = await authorizeClinicalRecord(req, record, { allowHospital: allowHospital && hospitalReadable(record) });
+  if (access === "hospital") return hospitalRecordView(record);
+  if (!isPublishedRecord(record)) {
+    const archivedForStaff = record.lifecycle === "archived" && req.user.role !== "patient";
+    const reviewableDraft = record.status === "needs_review" && canReviewDraft(req, record);
+    if (!archivedForStaff && !reviewableDraft) throw httpError(404, "Record not found");
   }
   return record;
 }
@@ -282,7 +406,7 @@ async function requireRecordWriter(req, id) {
   if (!can(req.user?.role, "records:write")) throw httpError(403, "Forbidden");
   const record = await getStore().get(RECORDS, id);
   if (!record || record.lifecycle === "deleted") throw httpError(404, "Record not found");
-  await canReadPatient(req, record.patientId, { scope: "records" });
+  await authorizeClinicalRecord(req, record);
   return record;
 }
 
@@ -310,12 +434,19 @@ export async function restoreRecord(req, id) {
   });
 }
 
-export async function pendingReview() {
-  const page = await getStore().query(RECORDS, {
-    where: [{ field: "status", op: "==", value: "needs_review" }],
-    orderBy: [{ field: "createdAt", direction: "desc" }],
-    limit: 100,
-  });
-  page.items = page.items.filter((r) => r.lifecycle !== "deleted" && r.lifecycle !== "archived");
-  return page;
+export async function pendingReview(req) {
+  const institutionId = req.user.role === "lab_staff" ? requireLabInstitution(req) : null;
+  const conditions = patientConditions([...await authorizedPatientIds(req, { allowLab: true })]);
+  const where = [
+    { field: "status", op: "==", value: "needs_review" },
+    ...(institutionId ? [{ field: "institutionId", op: "==", value: institutionId }] : []),
+  ];
+  const queries = conditions.flatMap((condition) => [DRAFTS, RECORDS].map((collection) =>
+    getStore().query(collection, { where: [condition, ...where], orderBy: [{ field: "createdAt", direction: "desc" }], limit: 50 })));
+  const pages = await Promise.all(queries);
+  const items = pages.flatMap((page) => page.items)
+    .filter((record) => !["deleted", "archived"].includes(record.lifecycle)
+      && limitedToLab(req, record, institutionId) && canReviewDraft(req, record))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 50);
+  return { items, nextCursor: null };
 }

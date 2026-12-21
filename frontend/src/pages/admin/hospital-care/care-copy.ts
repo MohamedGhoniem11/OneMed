@@ -1,0 +1,78 @@
+import { useTranslation } from 'react-i18next';
+
+const en = {
+  doctors: 'Doctors', doctorLead: 'Manage the clinicians affiliated with this hospital.',
+  patients: 'Patient roster', patientLead: 'View and manage current hospital placements. This is not a clinical record.',
+  doctorSearch: 'Search doctors', patientSearch: 'Search patients', search: 'Apply filters', clear: 'Clear filters',
+  status: 'Status', department: 'Department', specialty: 'Specialty', all: 'All', active: 'Active', inactive: 'Inactive',
+  name: 'Name', fullName: 'Full name', email: 'Email address', license: 'License number',
+  none: 'Not recorded', noDepartment: 'No department', notShown: 'Not shown', privacyCount: 'Workload is hidden when it covers fewer than five patients.',
+  rowCount: 'Rows loaded', more: 'Load more', view: 'View details', close: 'Close', cancel: 'Cancel', save: 'Save changes',
+  loading: 'Loading', missingDoctors: 'There are no doctors matching these filters.', missingPatients: 'There are no patients matching these filters.',
+  listDoctorsError: 'The doctor list could not be loaded.', listPatientsError: 'The roster could not be loaded.',
+  departmentError: 'Departments could not be loaded. The list still works.', capabilityError: 'Invitation permissions could not be checked.',
+  replacementError: 'The doctor options could not be loaded.', accessChanged: 'Your access or this entry has changed. Refresh and try again.',
+  overwrite: 'The information changed or the requested change is not allowed. Refresh and try again.',
+  formInvalid: 'Check the required fields.', requestFailed: 'The change could not be confirmed. Refresh before trying again.',
+  add: 'Add doctor', inviteLead: 'Create a one-time link for the doctor to set a password. No email is sent.',
+  inviteOff: 'Doctor invitations are not enabled for this hospital.', create: 'Create invitation',
+  inviteConflict: 'This email may already be in use, or the hospital may have reached its invitation limit.',
+  invited: 'Invitation ready', copyInvite: 'Copy invitation link', done: 'Done',
+  edit: 'Edit doctor', verified: 'Verified credentials', unverified: 'Verification pending',
+  workload: 'Assigned patients', lastLogin: 'Last sign-in', applied: 'Changes saved.',
+  deactivate: 'Deactivate', deactivateTitle: 'Deactivate doctor', reactivate: 'Reactivate', reactivateTitle: 'Reactivate doctor',
+  deactivateIntro: 'This doctor will be signed out and cannot sign in while inactive. Existing records and audit history are kept.',
+  careOnly: 'Patients who only have a care relationship must be reassigned to a verified doctor in this hospital.',
+  disposition: 'What should happen to this doctor’s patients?', reassign: 'Reassign to another doctor', unassign: 'Mark as unassigned',
+  replacement: 'Replacement doctor', pickDoctor: 'Select a doctor', noneEligible: 'No other verified active doctors are available.',
+  confirmDeactivation: 'Confirm deactivation', confirmReactivation: 'Confirm reactivation',
+  reactivationIntro: 'The doctor can sign in again with a new session. Previous sessions and patient assignments are not restored.',
+  assignment: 'Assigned doctor', changeAssignment: 'Change assignment', saveAssignment: 'Save assignment', unassigned: 'Unassigned',
+  enrolled: 'Enrolled', in_care: 'Hospital care relationship', ageBand: 'Age band', lastVisit: 'Last eligible visit',
+  rosterPrivacy: 'Only hospital roster information is shown. Changing an assignment does not grant access to medical records.',
+  assignmentConflict: 'This placement cannot be changed as requested. Care-only placements need an eligible replacement.',
+  doctorsFilterError: 'Doctor choices could not be loaded. Other roster filters still work.',
+  optional: 'Optional', inviteSaving: 'Creating invitation', saving: 'Saving', retry: 'Retry',
+} as const;
+
+const ar: Record<keyof typeof en, string> = {
+  doctors: 'الأطباء', doctorLead: 'إدارة الأطباء المنتسبين إلى هذا المستشفى.',
+  patients: 'سجل المرضى', patientLead: 'عرض وإدارة إسناد المرضى الحالي في المستشفى. لا يعرض هذا السجل البيانات الطبية.',
+  doctorSearch: 'البحث عن أطباء', patientSearch: 'البحث عن مرضى', search: 'تطبيق عوامل التصفية', clear: 'مسح عوامل التصفية',
+  status: 'الحالة', department: 'القسم', specialty: 'التخصص', all: 'الكل', active: 'نشط', inactive: 'غير نشط',
+  name: 'الاسم', fullName: 'الاسم الكامل', email: 'البريد الإلكتروني', license: 'رقم الترخيص',
+  none: 'غير مسجّل', noDepartment: 'دون قسم', notShown: 'غير معروض', privacyCount: 'يُحجب العدد عندما يشمل أقل من خمسة مرضى.',
+  rowCount: 'الصفوف المحمّلة', more: 'تحميل المزيد', view: 'عرض التفاصيل', close: 'إغلاق', cancel: 'إلغاء', save: 'حفظ التغييرات',
+  loading: 'جارٍ التحميل', missingDoctors: 'لا يوجد أطباء يطابقون عوامل التصفية.', missingPatients: 'لا يوجد مرضى يطابقون عوامل التصفية.',
+  listDoctorsError: 'تعذّر تحميل قائمة الأطباء.', listPatientsError: 'تعذّر تحميل سجل المرضى.',
+  departmentError: 'تعذّر تحميل الأقسام. لا تزال القائمة متاحة.', capabilityError: 'تعذّر التحقق من صلاحية الدعوات.',
+  replacementError: 'تعذّر تحميل خيارات الأطباء.', accessChanged: 'تغيّرت صلاحية الوصول أو البيانات. حدّث الصفحة وحاول مرة أخرى.',
+  overwrite: 'تغيّرت البيانات أو أن التغيير غير مسموح به. حدّث الصفحة وحاول مرة أخرى.',
+  formInvalid: 'تحقّق من الحقول المطلوبة.', requestFailed: 'تعذّر تأكيد التغيير. حدّث البيانات قبل المحاولة مجددًا.',
+  add: 'إضافة طبيب', inviteLead: 'أنشئ رابطًا للاستخدام مرة واحدة ليختار الطبيب كلمة مروره. لن نرسل بريدًا إلكترونيًا.',
+  inviteOff: 'دعوات الأطباء غير مفعّلة لهذا المستشفى.', create: 'إنشاء الدعوة',
+  inviteConflict: 'قد يكون البريد مستخدمًا أو قد يكون المستشفى قد بلغ الحد الأقصى للدعوات.',
+  invited: 'الدعوة جاهزة', copyInvite: 'نسخ رابط الدعوة', done: 'تم',
+  edit: 'تعديل الطبيب', verified: 'تم التحقق من الترخيص', unverified: 'الترخيص قيد التحقق',
+  workload: 'المرضى المسندون', lastLogin: 'آخر تسجيل دخول', applied: 'تم حفظ التغييرات.',
+  deactivate: 'إلغاء التفعيل', deactivateTitle: 'إلغاء تفعيل الطبيب', reactivate: 'إعادة التفعيل', reactivateTitle: 'إعادة تفعيل الطبيب',
+  deactivateIntro: 'سيُسجَّل خروج الطبيب ولن يتمكن من تسجيل الدخول ما دام غير نشط. ستبقى السجلات الحالية وسجل التدقيق محفوظة.',
+  careOnly: 'يجب إعادة إسناد كل مريض لا تربطه بالمستشفى سوى علاقة رعاية إلى طبيب معتمد في المستشفى.',
+  disposition: 'ماذا سيحدث للمرضى المسندين إلى هذا الطبيب؟', reassign: 'الإسناد إلى طبيب آخر', unassign: 'تركهم دون طبيب مسند',
+  replacement: 'الطبيب البديل', pickDoctor: 'اختر طبيبًا', noneEligible: 'لا يوجد أطباء آخرون نشطون ومعتمَدون.',
+  confirmDeactivation: 'تأكيد إلغاء التفعيل', confirmReactivation: 'تأكيد إعادة التفعيل',
+  reactivationIntro: 'يمكن للطبيب تسجيل الدخول من جديد. لن تُستعاد الجلسات السابقة أو إسنادات المرضى السابقة.',
+  assignment: 'الطبيب المسند', changeAssignment: 'تغيير الإسناد', saveAssignment: 'حفظ الإسناد', unassigned: 'دون إسناد',
+  enrolled: 'مسجّل', in_care: 'علاقة رعاية في المستشفى', ageBand: 'الفئة العمرية', lastVisit: 'آخر زيارة مؤهلة',
+  rosterPrivacy: 'تُعرض معلومات سجل المستشفى فقط. تغيير الإسناد لا يمنح صلاحية الاطلاع على السجلات الطبية.',
+  assignmentConflict: 'لا يمكن تغيير الإسناد كما طُلِب. يجب اختيار طبيب بديل مؤهل لمن لديه علاقة رعاية فقط.',
+  doctorsFilterError: 'تعذّر تحميل خيارات الأطباء. لا تزال عوامل التصفية الأخرى متاحة.',
+  optional: 'اختياري', inviteSaving: 'جارٍ إنشاء الدعوة', saving: 'جارٍ الحفظ', retry: 'إعادة المحاولة',
+};
+
+export type CareCopy = Record<keyof typeof en, string>;
+export function useCareCopy() {
+  const {i18n} = useTranslation();
+  const arabic = (i18n.resolvedLanguage ?? i18n.language ?? 'en').startsWith('ar');
+  return { copy: arabic ? ar : en, locale: arabic ? 'ar-EG' : 'en-GB', arabic };
+}

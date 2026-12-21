@@ -1,17 +1,17 @@
 import type {
   User, Patient, MedicalRecord, Prescription, Pharmacy, Institution, Consent,
-  EmergencyProfile, Conversation, Message, Notification, AuditEntry, GuidelineChunk, Role,
+  Conversation, Message, Notification, AuditEntry, GuidelineChunk, Role,
 } from '../types';
 
 const KEY = 'onemed.demo.v1';
 const now = Date.now();
 const iso = (daysAgo = 0) => new Date(now - daysAgo * 86400000).toISOString();
-const future = (days: number) => new Date(now + days * 86400000).toISOString();
+
 
 export interface DemoDB {
   users: User[]; patients: Patient[]; doctors: {id:string;userId:string;name:string;specialty:string;licenseNumber:string;city:string;clinicName:string;verified:boolean}[]; records: MedicalRecord[]; prescriptions: Prescription[];
   pharmacies: Pharmacy[]; institutions: Institution[]; consents: Consent[];
-  emergencyProfiles: EmergencyProfile[]; conversations: Conversation[]; messages: Message[];
+  conversations: Conversation[]; messages: Message[];
   notifications: Notification[]; audit: AuditEntry[]; guidelines: GuidelineChunk[];
   deletionRequests: { id: string; patientId: string; requestedAt: string; status: string }[];
   connectionQrs: { token: string; doctorId: string; doctorName: string; createdAt: string; expiresAt: string }[];
@@ -67,9 +67,9 @@ function seed(): DemoDB {
     records.push({ id:`tr-bp-${i}`, patientId:'user_patient_1', type:'vitals', title:'Blood Pressure', institution:'Alexandria Main University Hospital', date:new Date(now - (5-i)*30*86400000).toISOString(), values:[{name:'Systolic',value:[134,131,128,125,130,128][i],unit:'mmHg',referenceLow:90,referenceHigh:120},{name:'Diastolic',value:[86,84,82,80,84,82][i],unit:'mmHg',referenceLow:60,referenceHigh:80}] });
   });
   const pharmacies: Pharmacy[] = [
-    { id:'pharm_medica', name:'MediCare Plus Pharmacy', address:'14 El-Geish Road', city:'Alexandria', phone:'01098765432', whatsapp:'01098765432', lat:31.201, lng:29.921, hours:'Open 24/7', rating:4.8, active:true, status:'approved', monthlyFee:1500 },
-    { id:'pharm_city', name:'City Central Care', address:'3 Saad Zaghloul Square', city:'Alexandria', phone:'01234567891', whatsapp:'01234567891', lat:31.198, lng:29.918, hours:'08:00 - 22:00', rating:4.5, active:true, status:'approved', monthlyFee:1500 },
-    { id:'pharm_nile', name:'Nile Valley Pharmacy', address:'90 Corniche', city:'Alexandria', phone:'01122334455', whatsapp:'01122334455', lat:31.212, lng:29.935, hours:'09:00 - 23:00', rating:4.2, active:true, status:'pending', monthlyFee:1500 },
+    { id:'pharm_medica', name:'MediCare Plus Pharmacy', address:'14 El-Geish Road', city:'Alexandria', phone:'01098765432', whatsapp:'01098765432', lat:31.201, lng:29.921, hours:'Open 24/7', active:true, status:'approved', monthlyFee:1500 },
+    { id:'pharm_city', name:'City Central Care', address:'3 Saad Zaghloul Square', city:'Alexandria', phone:'01234567891', whatsapp:'01234567891', lat:31.198, lng:29.918, hours:'08:00 - 22:00', active:true, status:'approved', monthlyFee:1500 },
+    { id:'pharm_nile', name:'Nile Valley Pharmacy', address:'90 Corniche', city:'Alexandria', phone:'01122334455', whatsapp:'01122334455', lat:31.212, lng:29.935, hours:'09:00 - 23:00', active:true, status:'pending', monthlyFee:1500 },
   ];
   const institutions: Institution[] = [
     { id:'inst_alexandria_main', name:'Alexandria Main University Hospital', type:'hospital', licenseNumber:'HOSP-ALX-001', city:'Alexandria', address:'El Chatby, Alexandria', verified:true, active:true },
@@ -86,12 +86,8 @@ function seed(): DemoDB {
     { id:'rx1', doctorId:'user_doctor_1', doctorName:'Dr. Karim Hassan', patientId:'user_patient_1', patientName:'Mona Ali Hassan', date:iso(5), status:'confirmed', extractionStatus:'confirmed', confidence:94, medicines:[
       {name:'Amoxicillin',dosage:'500mg',frequency:'1-0-1 (BID)',duration:'5 Days',confidence:97},
       {name:'Paracetamol',dosage:'650mg',frequency:'SOS',duration:'3 Days',confidence:88},
-    ], linkToken:'rx-demo-8f3a', linkExpiresAt:future(1), fulfillmentLink:`/f/rx-demo-8f3a`, pharmacyId:'pharm_medica', orderStatus:'preparing' },
+    ], pharmacyId:'pharm_medica', orderStatus:'preparing' },
     { id:'rx2', doctorId:'user_doctor_1', doctorName:'Dr. Karim Hassan', patientId:'user_patient_2', patientName:'Youssef Karim Adel', date:iso(1), status:'confirmed', extractionStatus:'confirmed', confidence:91, medicines:[{name:'Metformin',dosage:'500mg',frequency:'OD',duration:'30 Days',confidence:92}], orderStatus:'received' },
-  ];
-  const emergencyProfiles: EmergencyProfile[] = [
-    { token:'em-demo-mona', patientId:'user_patient_1', nfcUid:'NTAG424-0A1B', qrIssued:true, nfcIssued:true, activatedAt:iso(100), scanCount:7, settings:{showBloodType:true,showAllergies:true,showConditions:true,showMedications:true,showContacts:true,aiChatbotEnabled:true} },
-    { token:'em-demo-youssef', patientId:'user_patient_2', qrIssued:true, nfcIssued:false, activatedAt:iso(40), scanCount:2, settings:{showBloodType:true,showAllergies:true,showConditions:true,showMedications:false,showContacts:true,aiChatbotEnabled:true} },
   ];
   const conversations: Conversation[] = [
     { id:'conv1', patientId:'user_patient_1', otherUserId:'user_doctor_1', otherName:'Dr. Karim Hassan', role:'doctor', updatedAt:iso(2) },
@@ -123,7 +119,7 @@ function seed(): DemoDB {
   let prev = '0'.repeat(64);
   for (const e of audit) { e.previousHash = prev; e.hash = fakeHash(`${prev}${e.action}${e.timestamp}`); prev = e.hash; }
   const doctors = users.filter(u=>u.role==='doctor').map(u=>({id:u.uid,userId:u.uid,name:u.name,specialty:'Internal Medicine',licenseNumber:'DOC-ALX-001',city:'Alexandria',clinicName:'Alexandria Main University Hospital',verified:true}));
-  return { users, patients, doctors, records, prescriptions, pharmacies, institutions, consents, emergencyProfiles, conversations, messages, notifications, audit, guidelines, deletionRequests:[], connectionQrs:[] };
+  return { users, patients, doctors, records, prescriptions, pharmacies, institutions, consents, conversations, messages, notifications, audit, guidelines, deletionRequests:[], connectionQrs:[] };
 }
 function fakeHash(s: string) { let h = 2166136261; for (let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h,16777619); } return (h>>>0).toString(16).padStart(8,'0').repeat(8); }
 

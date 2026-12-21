@@ -38,6 +38,7 @@ beforeAll(async () => {
     id: "rec_m6_2", patientId: PATIENT, type: "vital", title: "Blood pressure", institutionId: "inst_m6",
     data: { systolic: 138, diastolic: 88 }, status: "abnormal", observedAt: "2026-02-15T09:00:00Z", reviewed: true, createdAt: new Date(),
   });
+  await store.set("institutions", "inst_m6", { name: "Synthetic Hospital", type: "hospital", active: true, verified: true });
   await store.set("doctors", DOCTOR, { id: DOCTOR, verified: true });
   await store.set("consents", "consent_m6", {
     patientId: PATIENT, granteeType: "doctor", granteeId: DOCTOR,
@@ -57,8 +58,10 @@ beforeAll(async () => {
 describe("M6 clinical AI, analytics, reports and credits", () => {
   it("produces a grounded clinical summary with sources, confidence and disclaimer", async () => {
     const res = await api.get(`/api/analytics/clinical/${PATIENT}/summary`).set(bearer(doctorToken)).expect(200);
-    expect(res.body.text).toMatch(/not medical advice/i);
-    expect(res.body.text).toContain("M6 Analytics Patient");
+    expect(res.body.disclaimer).toMatch(/not medical advice/i);
+    expect(res.body.text).toContain("HbA1c: 7.2");
+    expect(res.body.text).not.toContain("M6 Analytics Patient");
+    expect(res.body.dateRange).toEqual({ from: "2026-01-15", to: "2026-02-15" });
     expect(["High", "Moderate", "Low"]).toContain(res.body.confidence);
     expect(Array.isArray(res.body.sources)).toBe(true);
   });
@@ -70,21 +73,25 @@ describe("M6 clinical AI, analytics, reports and credits", () => {
     await api.get(`/api/analytics/patient/${PATIENT}`).set(bearer(strangerToken)).expect(403);
   });
 
-  it("computes patient analytics including health score and lab values", async () => {
+  it("counts flagged measurements from published records and keeps their dates", async () => {
     const res = await api.get(`/api/analytics/patient/${PATIENT}`).set(bearer(patientToken)).expect(200);
     expect(res.body.patientId).toBe(PATIENT);
     expect(res.body.recordCount).toBe(2);
     expect(res.body.indicators.hba1c.value).toBe(7.2);
     expect(res.body.indicators.hba1c.flag).toBe("high");
-    expect(res.body.healthScore).toBeGreaterThanOrEqual(0);
-    expect(res.body.healthScore).toBeLessThanOrEqual(100);
+    expect(res.body.healthScore).toBeUndefined();
+    expect(res.body.abnormalCount).toBe(4);
+    expect(res.body.records.map((r) => r.id)).toEqual(["rec_m6_1", "rec_m6_2"]);
+    expect(res.body.records[1].values.map((v) => v.value)).toEqual([138, 88]);
+    expect(res.body.records[1].date).toBe("2026-02-15T09:00:00.000Z");
     expect(res.body.medications).toBeDefined();
   });
 
   it("exposes de-identified population analytics only to hospitals/admins", async () => {
     const res = await api.get("/api/analytics/population").set(bearer(hospitalToken)).expect(200);
-    expect(res.body.totalPatients).toBeGreaterThanOrEqual(1);
-    expect(res.body.patientsByCity).toBeDefined();
+    expect(res.body.months).toEqual([]);
+    expect(res.body.minimumPatients).toBe(5);
+    await api.get(`/api/analytics/patient/${PATIENT}`).set(bearer(adminToken)).expect(403);
     const raw = JSON.stringify(res.body);
     expect(raw).not.toContain("29001010107777");
     expect(raw).not.toContain("M6 Analytics Patient");
@@ -116,11 +123,46 @@ describe("M6 clinical AI, analytics, reports and credits", () => {
 
   it("awards contribution credits on verified uploads and exposes the balance", async () => {
     const csv = "test,value,unit\nhba1c,6.9,%";
-    await api.post("/api/records/ingest").set(bearer(doctorToken))
+    const draft = await api.post("/api/records/ingest").set(bearer(doctorToken))
       .field("patientId", PATIENT)
       .attach("file", Buffer.from(csv), { filename: "credits.csv", contentType: "text/csv" })
       .expect(201);
+    await api.patch("/api/records/" + draft.body.record.id + "/review").set(bearer(doctorToken))
+      .send({ values: [{ name: "hba1c", value: 6.9, unit: "%" }] }).expect(200);
     const res = await api.get("/api/analytics/credits").set(bearer(doctorToken)).expect(200);
     expect(res.body.balance).toBeGreaterThanOrEqual(10);
+  });
+
+  it("suppresses small monthly groups by unique patient and scopes hospital exports", async () => {
+    const store = getStore();
+    for (let i = 0; i < 7; i++) {
+      await store.set("records", `cohort_${i}`, {
+        patientId: `person_${Math.min(4, i)}`, institutionId: i === 4 || i === 5 ? "external" : "inst_m6",
+        observedAt: "2025-10-10", type: "lab", lifecycle: i === 6 ? "archived" : "accessible",
+      });
+    }
+    const admin = await api.get("/api/analytics/population").set(bearer(adminToken)).expect(200);
+    expect(admin.body.months).toEqual([{ month: "2025-10", patients: 5, records: 6 }]);
+    const restricted = await api.get("/api/reports/population?format=json").set(bearer(hospitalToken)).expect(200);
+    expect(restricted.body.months).toEqual([]);
+    const csv = await api.get("/api/reports/population?format=csv").set(bearer(adminToken)).expect(200);
+    expect(csv.text).toContain("2025-10,5,6");
+    expect(csv.text).not.toContain("person_");
+  });
+
+  it("excludes hidden records from dashboard and lab export and avoids incompatible ranges", async () => {
+    for (const lifecycle of ["manual_review", "archived", "deleted", "accessible"]) {
+      await getStore().set("records", lifecycle, {
+        patientId: PATIENT, type: "lab", observedAt: "2026-09-30", lifecycle,
+        values: [{ name: "Glucose", value: lifecycle === "accessible" ? 5 : 12345, unit: "mmol/L" }],
+      });
+    }
+    const analytics = await api.get(`/api/analytics/patient/${PATIENT}`).set(bearer(patientToken)).expect(200);
+    expect(analytics.body.indicators.glucose.value).toBe(5);
+    expect(analytics.body.indicators.glucose.flag).toBeUndefined();
+    expect(JSON.stringify(analytics.body.records)).not.toContain("12345");
+    const labs = await api.get(`/api/reports/labs?patientId=${PATIENT}&format=csv`).set(bearer(patientToken)).expect(200);
+    expect(labs.text).toContain("Glucose,5,mmol/L");
+    expect(labs.text).not.toContain("12345");
   });
 });

@@ -20,11 +20,13 @@ export async function getMfaRecord(userId) {
 }
 
 export async function isMfaEnabled(userId) {
+  if (!env.mfaEnabled) return false;
   const record = await getMfaRecord(userId);
   return Boolean(record?.enabled && record?.secret);
 }
 
 export async function beginMfaSetup(user) {
+  if (!env.mfaEnabled) throw httpError(404, "Not found");
   if (!requiresMfa(user.role)) {
     throw httpError(400, "MFA is only required for clinical and administrative staff");
   }
@@ -67,6 +69,7 @@ async function verifyCode(userId, code) {
 }
 
 export async function enableMfa(user, code) {
+  if (!env.mfaEnabled) throw httpError(404, "Not found");
   await verifyCode(user.id, code);
   const now = new Date();
   await getStore().update(MFA_COLLECTION, user.id, {
@@ -79,6 +82,7 @@ export async function enableMfa(user, code) {
 }
 
 export async function verifyLoginMfa(user, code) {
+  if (!env.mfaEnabled) throw httpError(404, "Not found");
   const record = await getMfaRecord(user.id);
   if (!record?.enabled) throw httpError(400, "MFA is not enabled for this account");
   await verifyCode(user.id, code);

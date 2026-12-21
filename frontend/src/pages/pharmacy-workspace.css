@@ -1,0 +1,76 @@
+.pharmacy-workspace {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 70rem;
+}
+.pharmacy-workspace .page-head { margin-block-end: 0; }
+.pharmacy-workspace .page-head p { max-inline-size: 65ch; }
+.pharmacy-inbox-tools {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  min-inline-size: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.pharmacy-inbox-controls { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.pharmacy-inbox-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); }
+.pharmacy-inbox-search > label { grid-column: 1 / -1; color: var(--navy); font-size: var(--text-label); font-weight: var(--weight-medium); }
+.pharmacy-inbox-search .input { min-inline-size: 0; min-block-size: var(--control-size); font-size: 1rem; }
+.pharmacy-inbox-search .btn { white-space: nowrap; }
+.pharmacy-inbox-tools [aria-pressed="true"] {
+  background: var(--soft-teal);
+  color: var(--teal);
+  border-color: var(--teal);
+}
+.pharmacy-inbox-tools .hint { margin: 0; color: var(--muted); }
+
+.pharmacy-order-card { display: grid; gap: var(--space-2); min-inline-size: 0; padding: var(--space-3); overflow-wrap: anywhere; }
+.pharmacy-order-head, .pharmacy-order-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.pharmacy-order-head { justify-content: space-between; }
+.pharmacy-order-head h2 { color: var(--navy); font-size: var(--text-h2); }
+.pharmacy-order-head time { color: var(--muted); font-size: var(--text-sm); }
+.pharmacy-order-card .rx-medicine-list { margin-block: 0; }
+.pharmacy-order-card .rx-progress { max-inline-size: 49rem; margin-block: var(--space-2); }
+.pharmacy-order-actions { margin-block-start: var(--space-2); }
+
+.pharmacy-profile .input { min-block-size: var(--control-size); }
+.pharmacy-profile .input[readonly] {
+  background: var(--surface-muted);
+  border-style: dashed;
+  color: var(--ink);
+}
+.pharmacy-profile .field .hint { margin-block-start: 0; line-height: 1.4; }
+.pharmacy-profile-status { margin-block: var(--space-2) var(--space-3); }
+.pharmacy-profile .form-actions { margin-block-start: var(--space-3); }
+
+@media (max-width: 520px) {
+  .pharmacy-workspace { gap: var(--space-2); }
+  .pharmacy-inbox-tools, .pharmacy-order-card { padding: var(--space-2); }
+  .pharmacy-inbox-tools .hint { font-size: var(--text-sm); }
+  .pharmacy-inbox-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .pharmacy-inbox-filters .btn { padding-inline: var(--space-2); overflow-wrap: anywhere; }
+  .pharmacy-order-card .rx-progress {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: var(--space-2);
+  }
+  .pharmacy-order-card .rx-progress li { font-size: var(--text-xs); overflow-wrap: normal; }
+  .pharmacy-order-card .rx-progress li:nth-child(3n)::after { display: none; }
+  .pharmacy-order-actions .btn { flex: 1 1 8.5rem; }
+}
+
+@media (max-width: 360px) {
+  .pharmacy-inbox-search .btn { padding-inline: var(--space-2); }
+  .pharmacy-order-actions .btn { flex-basis: 100%; }
+}

@@ -1,3 +1,4 @@
+import { cleanDocumentText, documentFieldReview } from "./document-text.js";
 import { env } from "../config/env.js";
 import { httpError } from "../utils/http-error.js";
 
@@ -47,14 +48,15 @@ export function parseRange(text) {
   let match = value.match(/(-?\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(-?\d+(?:\.\d+)?)/i);
   if (match) return { referenceLow: Number(match[1]), referenceHigh: Number(match[2]) };
   match = value.match(/<\s*(\d+(?:\.\d+)?)/);
-  if (match) return { referenceLow: 0, referenceHigh: Number(match[1]) };
+  if (match) return { referenceLow: null, referenceHigh: Number(match[1]) };
   match = value.match(/>\s*(\d+(?:\.\d+)?)/);
-  if (match) return { referenceLow: Number(match[1]), referenceHigh: 999999 };
+  if (match) return { referenceLow: Number(match[1]), referenceHigh: null };
   return null;
 }
 
 export function flagFor(value, low, high) {
-  if (typeof value !== "number") return undefined;
+  if (!Number.isFinite(value) || (!Number.isFinite(low) && !Number.isFinite(high))
+      || (Number.isFinite(low) && Number.isFinite(high) && low >= high)) return undefined;
   if (typeof low === "number" && value < low) return "low";
   if (typeof high === "number" && value > high) return "high";
   return "normal";
@@ -100,7 +102,7 @@ function summarize(values) {
 function statusFor(values, confidence, needsReview) {
   if (needsReview) return "needs_review";
   if (values.some((v) => v.flag === "high" || v.flag === "low" || v.flag === "abnormal")) return "abnormal";
-  if (values.length) return "normal";
+  if (values.length && values.every((v) => v.flag === "normal")) return "normal";
   return "unknown";
 }
 
@@ -229,19 +231,39 @@ export function normalizeJson(payload, { type = "lab", title = "Structured lab i
 
 // --- OCR text ----------------------------------------------------------------
 export function normalizeOcrText(text, { confidence = null, type = "lab", title = "Scanned report", sourceFormat = "ocr" } = {}) {
-  const needsReview = typeof confidence === "number" && confidence < env.ocrConfidenceThreshold;
   const rows = [];
-  const valueRegex = /([\p{L}\p{M}][\p{L}\p{M}\s,()/-]{1,60}?)\s+(-?\d+(?:[.,]\d+)?)\s*([a-zA-Z%^/\d]{0,24})\s*(?:\(?\s*(-?\d+(?:[.,]\d+)?)\s*(?:-|–)\s*(-?\d+(?:[.,]\d+)?)\s*\)?)?/gu;
-  const headerWords = /patient|date|name|identification|laboratory|hospital|clinic|report|signature|page|telephone|tel\b/i;
-  for (const match of String(text || "").matchAll(valueRegex)) {
+  const valueRegex = /^([\p{L}\p{M}][\p{L}\p{M}\d .,()/-]{0,60}?)\s*:?\s+(-?\d+(?:[.,]\d+)?)(?:\s*([\p{L}%^\u00b5/][\p{L}\p{M}%^/\u00b5\d]{0,23}))?(?:\s+\(?\s*(-?\d+(?:[.,]\d+)?)\s*(?:-|\u2013)\s*(-?\d+(?:[.,]\d+)?)\s*\)?)?$/u;
+  const headerWords = /patient|date|name|identification|laboratory|hospital|clinic|report|signature|page|telephone|tel\b|المريض|تاريخ|الاسم/i;
+  let unparsedRows = 0;
+  for (const source of cleanDocumentText(text).split(/\r?\n/)) {
+    const line = source.trim();
+    if (!line || headerWords.test(line)) continue;
+    const match = line.match(valueRegex);
+    if (!match) {
+      if (/\p{L}/u.test(line) && /\d/.test(line)) unparsedRows++;
+      continue;
+    }
     const name = cleanName(match[1]);
-    if (!name || headerWords.test(name)) continue;
+    if (!name) continue;
+    // A comma with exactly three following digits could be a decimal mark
+    // or thousands separator. Don't silently convert a potentially large value.
+    if (match.slice(2).some((value, index) => index !== 1 && /^-?\d{1,3},\d{3}$/.test(value || ""))) {
+      unparsedRows++;
+      continue;
+    }
     rows.push({
-      name, value: match[2], unit: match[3],
-      referenceLow: match[4] ?? null, referenceHigh: match[5] ?? null,
+      name, value: match[2].replace(",", "."), unit: match[3],
+      referenceLow: match[4]?.replace(",", ".") ?? null, referenceHigh: match[5]?.replace(",", ".") ?? null,
     });
   }
-  return buildResult({ rows, type, title, confidence, needsReview: needsReview || rows.length === 0, sourceFormat });
+  const provenance = documentFieldReview(text, { confidence, threshold: env.ocrConfidenceThreshold });
+  return {
+    ...buildResult({
+      rows, type, title, confidence, needsReview: true, sourceFormat,
+      extra: { ...provenance, unparsedRows },
+    }),
+    observedAt: provenance.fieldStatus.date === "detected" ? provenance.fields.date : null,
+  };
 }
 
 // --- DICOM metadata ----------------------------------------------------------

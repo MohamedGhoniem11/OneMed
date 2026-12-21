@@ -6,7 +6,7 @@ import { validate } from "../../src/utils/schema.js";
 describe("schema validation", () => {
   it("validates and normalizes a patient registration", () => {
     const data = validate(registerSchema, {
-      name: "  Mona Ali  ",
+      nameEn: "  Mona Ali  ", nameAr: "  اسم تجريبي  ",
       email: " mona@example.com ",
       password: "secret123",
       role: "patient",
@@ -20,7 +20,8 @@ describe("schema validation", () => {
         city: "Alexandria",
       },
     });
-    expect(data.name).toBe("Mona Ali");
+    expect(data.nameEn).toBe("Mona Ali");
+    expect(data.nameAr).toBe("اسم تجريبي");
     expect(data.email).toBe("mona@example.com");
     expect(data.phone).toBe("01012345678");
     expect(data.emergencyContact.name).toBe("Family");
@@ -30,7 +31,7 @@ describe("schema validation", () => {
   it("rejects staff roles on public self-registration", () => {
     expect(() =>
       validate(registerSchema, {
-        name: "Mona Ali",
+        nameEn: "Mona Ali", nameAr: "اسم تجريبي",
         email: "mona@example.com",
         password: "secret123",
         role: "admin",
@@ -42,7 +43,7 @@ describe("schema validation", () => {
 
   it("rejects invalid phones and short passwords", () => {
     const base = {
-      name: "Mona Ali",
+      nameEn: "Mona Ali", nameAr: "اسم تجريبي",
       email: "mona@example.com",
       password: "secret123",
       role: "patient",

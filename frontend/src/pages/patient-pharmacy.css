@@ -1,0 +1,208 @@
+.rx-patient-page,.rx-chooser { min-inline-size: 0; }
+.rx-patient-page .alert,.rx-chooser .alert { overflow-wrap: anywhere; }
+.rx-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+.rx-summary-strip > div {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  align-content: start;
+  padding: clamp(.55rem,2vw,1rem);
+  overflow-wrap: anywhere;
+}
+.rx-summary-strip strong { color: var(--teal); font-size: clamp(1rem,2vw,1.5rem); }
+.rx-summary-strip span { color: var(--muted); font-size: .84rem; }
+.rx-filter-toolbar,.rx-pills,.rx-card-actions,.rx-inline-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.rx-filter-toolbar { margin-block: var(--space-3); align-items:end; }
+.rx-filter-toolbar [aria-pressed=true] { border-color: var(--teal); background: var(--soft-teal); color: var(--teal); }
+.rx-search { display:grid; min-inline-size:0; flex:1 1 13rem; gap:var(--space-1);
+  font-size:var(--text-label); font-weight:var(--weight-medium); }
+.rx-search-field { position:relative; display:block; min-inline-size:0; }
+.rx-search-field > svg {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: .7rem;
+  inset-block-start: calc(50% - .5rem);
+  color: var(--muted);
+  pointer-events: none;
+}
+/* The field's auto text direction may differ from the toolbar's icon side. */
+.rx-search .input { padding-inline:2.2rem; }
+.rx-patient-list,.rx-directory-list { display: grid; gap: var(--space-3); min-inline-size: 0; }
+.rx-patient-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: clamp(.85rem,3vw,1.2rem);
+  background: var(--card);
+  min-inline-size: 0;
+}
+.rx-patient-card-head { display: flex; gap: var(--space-2); align-items: start; flex-wrap: wrap; }
+.rx-patient-card-head h2 { font-size: 1rem; color: var(--navy); overflow-wrap: anywhere; }
+.rx-patient-card-head p { margin: .2rem 0; font-size: .85rem; }
+.rx-patient-card-head .badge { margin-inline-start: auto; }
+.rx-card-icon,.rx-business-thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--radius-sm);
+  color: var(--teal);
+  background: var(--soft-teal);
+}
+.rx-card-icon { inline-size: 2.35rem; block-size: 2.35rem; }
+.rx-inline-choice,.rx-card-actions { margin-block: var(--space-2); }
+.rx-inline-choice { align-items: end; }
+.rx-inline-select { flex: 1 1 14rem; min-inline-size: 0; }
+.rx-inline-select label { display: block; margin-block-end: .25rem; font-weight: 600; }
+.rx-inline-select select { max-inline-size: 100%; }
+.rx-current-pharmacy { display: flex; align-items: center; gap: var(--space-2); }
+
+.rx-chooser {
+  --rx-lavender:#eef0ff;
+  max-inline-size: 50rem;
+  margin-inline: auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb,var(--rx-lavender) 46%,white);
+  overflow: hidden;
+}
+.rx-chooser-header,.rx-chooser-main,.rx-chooser-map { padding: clamp(.8rem,3.4vw,1.35rem); }
+.rx-chooser-header,.rx-chooser-map { background: var(--card); }
+.rx-chooser-header { border-block-end: 1px solid var(--line); }
+.rx-chooser-title-row {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.rx-chooser-title-row h1 {
+  color: var(--navy);
+  font-size: clamp(1.45rem,5vw,2.3rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.rx-chooser-title-row p { color: var(--muted); font-size: 1rem; margin: .25rem 0; }
+.rx-map-shortcut {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  color: var(--navy);
+  background: var(--rx-lavender);
+  border-radius: var(--radius);
+}
+.rx-chooser-medicines {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 var(--space-3);
+}
+.switch.rx-location-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--navy);
+  background: var(--rx-lavender);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  inline-size: 100%;
+  min-block-size: 3.1rem;
+  text-align: start;
+  font: inherit;
+  font-weight: 700;
+  padding-inline: .7rem;
+}
+.rx-location-row .switch-label > span:first-child { color: var(--teal); line-height: 0; }
+.rx-map-shortcut:focus-visible,.rx-location-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rx-location-note { margin-block-end: 0; color: var(--muted); font-size: .8rem; }
+.rx-chooser-main > .rx-filter-toolbar { margin-block-start: 0; }
+.rx-directory-card {
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb,var(--line) 82%,var(--muted));
+  background: var(--card);
+}
+.rx-directory-selected,.rx-directory-card:focus-within { outline: 2px solid var(--teal); outline-offset: -2px; }
+.rx-directory-info {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: clamp(.55rem,2.5vw,1rem);
+  align-items: start;
+  padding: clamp(.7rem,2.6vw,1.1rem);
+}
+.rx-business-thumb {
+  inline-size: clamp(2.6rem,11vw,4.4rem);
+  aspect-ratio: 1;
+  background: linear-gradient(135deg,var(--soft-teal),var(--rx-lavender));
+}
+.rx-business-copy { min-inline-size: 0; overflow-wrap: anywhere; }
+.rx-business-copy h2 { color: var(--navy); font-size: clamp(.95rem,4.3vw,1.45rem); line-height: 1.23; }
+.rx-business-copy p { color: var(--muted); margin: .25rem 0 0; }
+.rx-business-copy .rx-hours-closed { color: color-mix(in srgb,var(--red) 75%,black); font-weight: 600; }
+.rx-distance { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+.rx-business-status { display: grid; justify-items: end; gap: .35rem; }
+.rx-open-pill {
+  border-radius: 999px;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  align-items: center;
+  gap: .25rem;
+  padding: .2rem .45rem;
+  font-size: .74rem;
+  font-weight: 650;
+  color: var(--muted);
+  background: var(--rx-lavender);
+}
+.rx-open-pill::before { content: ""; flex:none; inline-size: .36rem; block-size: .36rem; border-radius: 50%; background: currentColor; }
+.rx-open-pill.rx-open { color: var(--teal); background: var(--soft-teal); }
+.rx-preference.btn { padding: 0; inline-size: var(--control-size); block-size: var(--control-size); }
+.rx-preference[aria-pressed=true] { color: var(--teal); background: var(--soft-teal); }
+.rx-directory-footer {
+  display: grid;
+  align-items: center;
+  gap: .25rem;
+  border-block-start: 1px solid var(--line);
+  padding: .55rem clamp(.7rem,2.6vw,1.1rem);
+  background: var(--rx-lavender);
+  color: var(--muted);
+}
+.rx-directory-footer .btn.outline { color: var(--teal); border-color: var(--teal); }
+.rx-directory-footer .btn,.rx-chooser-map .btn { inline-size: 100%; }
+.rx-chooser-map { border-block-start: 1px solid var(--line); }
+@media(max-width: 680px) {
+  .rx-patient-page .rx-filter-toolbar { align-items: stretch; }
+  .rx-patient-page .rx-search { flex-basis: 100%; }
+  .rx-patient-page .rx-pills .btn { min-block-size: var(--control-size); }
+  .rx-directory-info { gap: var(--space-2); }
+  .rx-business-thumb { inline-size: 2.6rem; }
+  .rx-directory-info:has(.rx-unknown) { grid-template-columns:auto minmax(0,1fr); }
+  .rx-directory-info:has(.rx-unknown) .rx-business-status {
+    grid-column:2; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  }
+}
+
+@media (max-width: 360px) {
+  .rx-chooser .rx-filter-toolbar { display: grid; grid-template-columns: minmax(0,1fr); align-items: stretch; }
+  .rx-chooser .rx-search .input { min-block-size: var(--control-size); font-size: 1rem; }
+  .rx-directory-info { grid-template-columns: auto minmax(0,1fr); }
+  .rx-directory-info .rx-business-status {
+    grid-column: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}

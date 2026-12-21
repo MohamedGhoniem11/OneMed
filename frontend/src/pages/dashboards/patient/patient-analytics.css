@@ -1,0 +1,65 @@
+.care-patient-page { min-inline-size:0; display:grid; gap:var(--space-3); }
+.care-patient-page > .page-head { margin-block-end:0; }
+.care-patient-toolbar { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2) var(--space-3); flex-wrap:wrap; }
+.care-patient-period { display:flex; align-items:center; gap:var(--space-1); flex-wrap:wrap; padding:0; margin:0; border:0; min-inline-size:0; }
+.care-patient-period label,.care-patient-switch { display:inline-flex; align-items:center; gap:var(--space-1);
+  min-block-size:44px; padding:var(--space-1) var(--space-2); font-weight:650; cursor:pointer; }
+.care-patient-period input,.care-patient-switch input { accent-color:var(--teal); inline-size:1rem; block-size:1rem; flex:none; }
+.care-patient-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); align-items:start; }
+.care-patient-panel { display:grid; min-inline-size:0; gap:var(--space-2); overflow-wrap:anywhere;
+  padding:var(--space-3); border:1px solid var(--line); background:var(--card); border-radius:var(--radius); }
+.care-patient-panel h2 { color:var(--navy); margin:0; font-size:1.1rem; }
+.care-patient-wide { grid-column:1/-1; }
+.care-patient-note { color:var(--muted); font-size:.875rem; margin:0 0 var(--space-2); }
+.care-patient-alert { background:#fff1ee; color:#902522; border:1px solid #edc4bb;
+  border-radius:var(--radius-sm); padding:var(--space-2) var(--space-3); display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); }
+.care-patient-tools { display:flex; align-items:end; flex-wrap:wrap; gap:var(--space-2); margin-block:var(--space-2); }
+.care-patient-tools label { display:grid; gap:var(--space-1); font-weight:680; max-inline-size:100%; }
+.care-patient-tools select { min-block-size:44px; max-inline-size:100%; }
+.care-patient-range { display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap; margin-block:var(--space-2); }
+.care-patient-range strong { font-size:1.6rem; color:var(--navy); }
+.care-patient-ring { inline-size:min(8.25rem,100%); }
+.care-patient-ring-in { stroke:var(--chart-in-range); }
+.care-patient-ring-out { stroke:var(--chart-out-of-range); }
+.care-patient-ring-number { fill:var(--navy); font-size:1.35rem; font-weight:760; }
+.care-patient-legend { margin:var(--space-2) 0 0; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-2); }
+.care-patient-legend li { display:inline-flex; gap:var(--space-1); align-items:center; }
+.care-patient-legend i { inline-size:.75rem; block-size:.75rem; border-radius:3px; display:inline-block; background:var(--chart-unavailable); flex:none; }
+.care-patient-range-in i { background:var(--chart-in-range); }
+.care-patient-range-out i { background:var(--chart-out-of-range); }
+.care-patient-outside { color:#922626; font-weight:700; }
+.care-patient-chart { display:block; inline-size:100%; max-block-size:23rem; }
+.care-patient-chart text { fill:var(--muted); font-size:11.8px; }
+.care-patient-gridline { stroke:var(--line); stroke-width:1; }
+.care-patient-point { cursor:pointer; }
+.care-patient-point:focus-visible { outline:2px solid #1f53a1; outline-offset:3px; }
+.care-patient-tooltip { margin-block-start:var(--space-2); padding:var(--space-2) var(--space-3);
+  background:var(--soft); color:var(--navy); border-radius:var(--radius-sm); display:flex; justify-content:space-between;
+  align-items:center; gap:var(--space-2); flex-wrap:wrap; overflow-wrap:anywhere; }
+.care-patient-tooltip p { margin:var(--space-1) 0 0; }
+.care-patient-table-wrap { min-inline-size:0; max-inline-size:100%; overflow:auto; }
+.care-patient-table { inline-size:100%; border-collapse:collapse; text-align:start; }
+.care-patient-table th,.care-patient-table td { text-align:start; padding:var(--space-2); border-block-end:1px solid var(--line); vertical-align:middle; }
+.care-patient-table thead th { color:var(--navy); background:var(--soft); }
+.care-patient-help { color:var(--muted); }
+.care-patient-page :is(.care-patient-help,.care-bp-source) a { text-decoration:underline; text-underline-offset:.15em; }
+.care-patient-help summary { min-block-size:44px; padding-block:var(--space-2); color:var(--teal); font-weight:700; cursor:pointer; }
+@media (max-width:860px) { .care-patient-layout { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:820px), (any-pointer:coarse) {
+  .care-patient-page :is(.care-patient-help,.care-bp-source) a {
+    display:inline-flex; align-items:center; min-block-size:var(--control-size);
+    min-inline-size:var(--control-size); max-inline-size:100%;
+  }
+}
+@media (max-width:560px) {
+  .care-patient-table, .care-patient-table tbody, .care-patient-table tr { display:block; }
+  .care-patient-table thead { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); }
+  .care-patient-table tbody tr { border:1px solid var(--line); border-radius:var(--radius-sm); margin-block-end:var(--space-2); }
+  .care-patient-table th[scope=row] { display:block; background:var(--soft); }
+  .care-patient-table td { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--space-2); }
+  .care-patient-table td[data-label]::before { content:attr(data-label); color:var(--muted); font-size:.825rem; }
+  .care-patient-table td:last-child { border-block-end:0; }
+  .care-patient-table .care-patient-table-actions { display:flex; }
+  .care-patient-chart text { font-size:14px; }
+  .care-patient-legend li { min-inline-size:0; max-inline-size:100%; }
+}
