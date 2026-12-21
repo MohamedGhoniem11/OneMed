@@ -11,7 +11,7 @@ export type HospitalProfile = Record<ProfileField, string | null> & {
 export type ProfilePatch = Partial<Record<ProfileField, string>>;
 export type DepartmentPatch = { name: string; nameAr?: string };
 export type Department = { id: string; name: string; nameAr: string | null };
-export type StaffRow = { id: string; name: string | null; email: string | null; status: Status; lastActiveAt: string | null };
+export type StaffRow = { workTitle?: string; id: string; name: string | null; email: string | null; status: Status; canReactivate?: boolean; lastActiveAt: string | null };
 export type PendingInvite = { id: string; name: string | null; email: string | null; expiresAt: string | null };
 export type ManualInvite = { acceptPath: string; expiresAt: string };
 export type HospitalAuditEvent = { action: string; actorRole: string | null; createdAt: string | null; status: string | null };
@@ -47,6 +47,9 @@ export const deactivateHospitalStaff = (id: string) =>
   adminApi<{ status: 'inactive'; sessionsRevoked: number }>(
     base + '/staff/' + ref(id) + '/deactivate', { method: 'POST', body: {} },
   );
+
+export const reactivateHospitalStaff = (id: string) =>
+  adminApi<{ status: 'active' }>(base + '/staff/' + ref(id) + '/reactivate', { method: 'POST', body: {} });
 
 export const listHospitalAudit = (action?: string, cursor?: string, signal?: AbortSignal) =>
   adminApi<{ events: HospitalAuditEvent[]; nextCursor: string | null }>(query('/audit', { action, cursor }), { signal });

@@ -5,7 +5,9 @@ import { ApiError, getLoginPin, setLoginPin, type PinAction } from '../api/clien
 import { Card, Field, PageHead, useToast } from '../components/ui';
 import { useAuth } from './AuthContext';
 import { PasswordChangeSettings } from './PasswordChangeSettings';
+import { AuthenticatorSettings } from './AuthenticatorSettings';
 import { PasskeySettings } from './PasskeySettings';
+import { StaffContactSettings } from './StaffContactSettings';
 import { pinDigits, usePinCopy } from './pin-copy';
 
 function PinSettings() {
@@ -93,8 +95,10 @@ export default function AccountSecuritySettings({ standalone=false }: {standalon
   const { session } = useAuth();
   return <>
     {standalone && <PageHead title={t('settings')}/>}
+    {session?.user.role !== 'patient' && <StaffContactSettings key={'contact:' + session?.user.uid}/>}
     <PasswordChangeSettings key={"password:" + session?.user.uid}/>
     <PinSettings key={session?.user.uid}/>
+    <AuthenticatorSettings key={"mfa:" + session?.user.uid}/>
     <PasskeySettings/>
   </>;
 }

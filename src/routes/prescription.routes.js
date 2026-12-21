@@ -14,6 +14,8 @@ router.post("/", requireRole("doctor"), requireVerifiedDoctor, c.create);
 router.post("/:id/confirm", requireRole("doctor"), requireVerifiedDoctor, c.confirm);
 router.get("/", requirePermission("prescriptions:read"), requireVerifiedDoctor, c.list);
 router.get("/patient/:patientId", requirePermission("prescriptions:read"), requireVerifiedDoctor, c.listForPatient);
+router.get("/:id/draft", requireRole("doctor"), requireVerifiedDoctor, c.getDraft);
+router.delete("/:id/draft", requireRole("doctor"), requireVerifiedDoctor, c.discardDraft);
 router.get("/:id", requirePermission("prescriptions:read"), requireVerifiedDoctor, c.getOne);
 
 export default router;

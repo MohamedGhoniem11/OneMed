@@ -31,8 +31,8 @@ function assertOrganization(row, type) {
 
 export function organizationView(row, type) {
   const profile = {
-    name: row.name || "", city: row.city || "", address: row.address || "", licenseNumber: row.licenseNumber || "",
-    email: row.contactEmail ?? "", phone: row.contactPhone ?? row.phone ?? "",
+    name: row.name || "", ...(row.nameEn && { nameEn: row.nameEn }), ...(row.nameAr && { nameAr: row.nameAr }), city: row.city || "", address: row.address || "", licenseNumber: row.licenseNumber || "",
+    email: row.contactEmail ?? "", phone: type === "pharmacy" ? (row.phone ?? row.contactPhone ?? "") : (row.contactPhone ?? row.phone ?? ""),
     ...(type === "pharmacy" ? { hours: row.hours ?? row.openingHours ?? "", location: row.location ?? null } : {}),
   };
   return {
@@ -42,7 +42,7 @@ export function organizationView(row, type) {
       .map(key => [key, row.permissionFlags?.[key] === true])),
     limits: Object.fromEntries((type === "hospital" ? ORGANIZATION_LIMITS : ["maxStaff"])
       .map(key => [key, row.limits?.[key] ?? null])),
-    effectsPending: row.lifecycleEffectsPending === true,
+    effectsPending: row.lifecycleEffectsPending === true, ...(row.firstContactPending === true && { awaitingFirstContact: true }),
   };
 }
 
@@ -60,7 +60,21 @@ function statusField(value) {
   return value;
 }
 
-export async function listOrganizations(options = {}) {
+const organizationSearchText = (value) => String(value ?? "").normalize("NFKD").toLowerCase()
+  .replace(/\p{M}/gu, "").replace(/[أإآٱ]/gu, "ا").replace(/ى/gu, "ي").replace(/ـ/gu, "")
+  .replace(/\s+/gu, " ").trim();
+
+export async function searchOrganizations(options = {}) {
+  const { q, ...filters } = onlyFields(options, ["type", "status", "limit", "startAfter", "q"]);
+  if (typeof q !== "string" || !q.trim() || q.length > 120 || /[\p{Cc}\p{Cf}]/u.test(q)) {
+    throw httpError(400, "Enter a valid organization search term");
+  }
+  const terms = organizationSearchText(q).split(" ").filter(Boolean);
+  if (!terms.length) throw httpError(400, "Enter a valid organization search term");
+  return listOrganizations(filters, terms);
+}
+
+export async function listOrganizations(options = {}, searchTerms = []) {
   const { type, status, limit, startAfter } = onlyFields(options, ["type", "status", "limit", "startAfter"]);
   if (type !== undefined && !ORGANIZATION_TYPES.includes(type)) throw httpError(400, "Invalid organization type");
   if (status !== undefined) statusField(status);
@@ -81,6 +95,10 @@ export async function listOrganizations(options = {}) {
       if (organizationType(row, collection) !== kind) continue;
       const actual = effectiveOrganizationStatus(row, kind);
       if (!actual || (status && actual !== status)) continue;
+      if (searchTerms.length) {
+        const searchable = [row.name, row.nameEn, row.nameAr, row.city, row.address].map(organizationSearchText);
+        if (!searchTerms.every(term => searchable.some(field => field.includes(term)))) continue;
+      }
       if (organizations.length === take) {
         const last = organizations.at(-1);
         return { organizations, nextCursor: last.type + "~" + last.id };
@@ -145,7 +163,13 @@ async function updateOrganization(type, id, compute) {
 }
 
 export function editOrganization(type, id, input) {
-  return updateOrganization(type, id, () => profilePatch(organizationProfile(input, { type, patch: true }), type));
+  return updateOrganization(type, id, row => {
+    const patch = profilePatch(organizationProfile(input, { type, patch: true }), type);
+    if (type === "pharmacy" && patch.phone !== undefined && Object.hasOwn(row, "contactPhone")) patch.contactPhone = patch.phone;
+    if (patch.nameEn) patch.name = patch.nameEn;
+    else if (patch.name && row.nameEn) patch.nameEn = patch.name;
+    return patch;
+  });
 }
 
 export function editOrganizationPermissions(type, id, input) {
@@ -251,6 +275,7 @@ export async function setOrganizationStatus(type, id, input) {
   const [row] = await store.patchTogether([ref], (current) => {
     assertOrganization(current, type);
     if (effectiveOrganizationStatus(current, type) !== prior || current.lifecycleRevision !== observed.lifecycleRevision) throw notCurrent();
+    if (status === "active" && current.firstContactPending === true) throw httpError(409, "The first organization contact must activate their invitation before approval");
     const now = new Date();
     const needsCutoff = status !== "active" || prior === "suspended";
     return [{ ...lifecycleFields(type, status), lifecycleRevision, lifecycleEffectsPending: status !== "active",

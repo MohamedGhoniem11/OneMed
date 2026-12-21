@@ -146,13 +146,23 @@ test('approval and permission edits are real, then suspension removes the pharma
     await expect(partnerCard).toHaveCount(0);
 
     await fromPortal(admin.page, organizations);
-    await admin.page.getByRole('button', { name: 'Pharmacies', exact: true }).click();
+    const pharmacyTab = admin.page.getByRole('button', { name: 'Pharmacies', exact: true });
+    const approvalsTab = admin.page.getByRole('button', { name: 'Pending approvals', exact: true });
+    const touch = await admin.page.evaluate(() => navigator.maxTouchPoints > 0);
+    if (touch) await pharmacyTab.tap();
+    else await pharmacyTab.click();
+    await expect(pharmacyTab).toHaveAttribute('aria-pressed', 'true');
+    if (touch) await approvalsTab.tap();
+    else await approvalsTab.click();
+    await expect(approvalsTab).toHaveAttribute('aria-pressed', 'true');
+    await expect(pharmacyTab).toHaveAttribute('aria-pressed', 'true');
     const queue = admin.page.getByRole('region', { name: 'Pending approvals', exact: true });
     await queue.getByRole('button', { name: 'Approve ' + name, exact: true }).click();
     const approval = admin.page.getByRole('dialog', { name: 'Approve: ' + name, exact: true });
     await expect(approval.getByText(/once it is active/i)).toBeVisible();
     await approval.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(approval).toHaveCount(0);
+    await admin.page.getByRole('button', { name: 'Organization directory', exact: true }).click();
     const registry = admin.page.getByRole('region', { name: 'Organization directory', exact: true });
     const suspend = registry.getByRole('button', { name: 'Suspend ' + name, exact: true });
     await expect(suspend).toBeVisible();

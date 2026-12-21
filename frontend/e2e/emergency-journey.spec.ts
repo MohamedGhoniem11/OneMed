@@ -147,7 +147,7 @@ test('patient controls emergency visibility and revokes a link that an anonymous
       await privatePanel.getByRole('button', { name: 'Hide private tips', exact: true }).click();
       await expect(privatePanel.getByRole('link', { name: 'Source: NHS' })).toHaveCount(0);
       for (const label of [
-        'Patient initials', 'Blood type', 'Critical allergies', 'Chronic conditions',
+        'Patient initials', 'Blood type', 'Shared allergy information', 'Chronic conditions',
         'Current medications', 'Emergency contacts', 'Primary physician', 'First-aid assistant',
       ]) {
         const field = owner.getByRole('switch', { name: label, exact: true });

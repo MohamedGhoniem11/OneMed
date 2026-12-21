@@ -81,16 +81,16 @@ describe('Plan 11 public frame and consent-safe presentation', () => {
     }
   });
 
-  it('keeps the role label and invite hint associated, and deliberate invalid submission focuses the first field', async () => {
+  it('keeps platform admin provisioning separate, and deliberate invalid submission focuses the first patient field', async () => {
     await render(<Register/>);
     const role = host.querySelector<HTMLSelectElement>('select[name="role"]')!;
     expect(role.labels?.[0].textContent).toBe('Role');
     await act(async () => {
-      role.value = 'pharmacy';
+      role.value = 'admin';
       role.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(document.getElementById(role.getAttribute('aria-describedby')!)?.textContent).toContain('Staff accounts are created by an administrator');
-    expect(host.querySelector('input')).toBeNull(); // Never collect personal details for an invitation-only account.
+    expect(document.getElementById(role.getAttribute('aria-describedby')!)?.textContent).toContain('System administrator accounts are provisioned separately');
+    expect(host.querySelector('input')).toBeNull(); // Never collect a public application for the platform administrator role.
     expect(host.querySelector('button[type="submit"]')).toBeNull();
     await act(async () => void submit(host.querySelector('form')!));
     expect(actor.register).not.toHaveBeenCalled();
@@ -151,6 +151,28 @@ describe('Plan 11 public frame and consent-safe presentation', () => {
     expect(host.querySelector('main')?.textContent).toContain('الصفحة غير موجودة');
     expect(host.querySelector('main a[href="/"]')).not.toBeNull();
     expect(actor.login).not.toHaveBeenCalled();
+  });
+
+  it('registers a doctor with professional details and no family contact or patient demographics', async () => {
+    actor.register.mockResolvedValue({ requiresOtp: false });
+    await render(<Register/>);
+    const form=()=>host.querySelector<HTMLFormElement>('form')!;
+    const fill=(name:string,value:string)=>inputValue(form().querySelector<HTMLInputElement>('[name="'+name+'"]')!,value);
+    await act(async()=>{ const role=form().querySelector<HTMLSelectElement>('[name=role]')!; role.value='doctor'; role.dispatchEvent(new Event('change',{bubbles:true})); });
+    await act(async()=>{fill('nameEn','Farida Amin');fill('nameAr','فريدة أمين');fill('email','doctor-ui@onemed.example');fill('phone','01000000012');fill('password','Synthetic-Only-Strong');submit(form());});
+    expect(host.textContent).toContain('Step 2 of 3');
+    expect(form().querySelector('[name=emergencyPhone]')).toBeNull();
+    expect(form().querySelector('[name=nationalId]')).toBeNull();
+    await act(async()=>{submit(form());});
+    expect(form().querySelector('[name=specialty]')?.getAttribute('aria-invalid')).toBe('true');
+    expect(form().querySelector('[name=licenseNumber]')?.getAttribute('aria-invalid')).toBe('true');
+    await act(async()=>{fill('specialty','Cardiology');fill('licenseNumber','DEMO-DOC-701');fill('city','Giza');fill('clinicName','Test Clinic 24');submit(form());});
+    expect(host.textContent).toContain('Test Clinic 24');
+    await act(async()=>{submit(form());});
+    const payload=actor.register.mock.calls[0][0];
+    expect(payload).toMatchObject({role:'doctor',doctor:{specialty:'Cardiology',licenseNumber:'DEMO-DOC-701',city:'Giza',clinicName:'Test Clinic 24'}});
+    expect(payload).not.toHaveProperty('patient');
+    expect(payload).not.toHaveProperty('emergencyContact');
   });
 
   it('leaves demographics blank, requires sex and city explicitly, and submits no guessed blood group', async () => {

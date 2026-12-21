@@ -1,3 +1,4 @@
+import { SignInPinRecommendation } from '../auth/AuthenticatorSettings';
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -224,7 +225,7 @@ export function AppShell({children}:{children:React.ReactNode}) {
         </div>
       </header>
 
-      <main className="page-content" id="main-content" tabIndex={-1}>{children}</main>
+      <main className="page-content" id="main-content" tabIndex={-1}><SignInPinRecommendation settingsTo={settingsPath(role)}/>{children}</main>
     </div>
 
     <nav className="tabbar" aria-label={t('primaryNavigation')}>
@@ -262,7 +263,7 @@ export function AppShell({children}:{children:React.ReactNode}) {
     {accountOpen && <MenuDialog label={displayName} className="account-dialog" onClose={()=>setAccountOpen(false)}>
       <div className="account-summary">
         <span className="avatar" aria-hidden="true">{initials}</span>
-        <div><strong dir="auto">{displayName}</strong><small>{t(roleLabelKey(role))}</small></div>
+        <div><strong dir="auto">{displayName}</strong><small>{t(roleLabelKey(role))}</small>{session.user.workTitle && <small dir="auto">{session.user.workTitle}</small>}</div>
       </div>
       <NavLink to={settingsPath(role)} className="menu-link" onClick={()=>setAccountOpen(false)}>
         <Settings size={16} aria-hidden="true"/><span>{t('settings')}</span>

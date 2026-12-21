@@ -8,7 +8,7 @@ import { DoctorDashboard, DoctorPatients, DoctorReports, PatientViewer } from '.
 
 const api = vi.hoisted(() => ({
   searchPatients: vi.fn(), list: vi.fn(), reportText: vi.fn(), downloadReport: vi.fn(),
-  getPatient: vi.fn(), listRecords: vi.fn(), listArchivedRecords: vi.fn(),
+  getPatient: vi.fn(), listRecords: vi.fn(), listArchivedRecords: vi.fn(), listPublishedPrescriptionsForPatient: vi.fn(), getRecordClarifications: vi.fn(),
 }));
 vi.mock('../api/client', () => api);
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ session:{user:{uid:'synthetic-doctor',name:'Synthetic Doctor',role:'doctor'}} }) }));
@@ -25,6 +25,8 @@ describe('clinician presentation preserves existing scoped actions', () => {
       allergies:['Synthetic string label',{name:'Synthetic recorded allergen',severity:'critical'}]}]);
     api.list.mockResolvedValue([]);
     api.listArchivedRecords.mockResolvedValue([]);
+    api.listPublishedPrescriptionsForPatient.mockResolvedValue({ prescriptions:[], nextCursor:null });
+    api.getRecordClarifications.mockResolvedValue({ items:[], mayAppend:false, nextCursor:null });
     api.getPatient.mockResolvedValue({name:'Synthetic Patient',allergies:['Synthetic allergy'],bloodGroup:'O+'});
   });
   afterEach(async()=>{
@@ -54,6 +56,7 @@ describe('clinician presentation preserves existing scoped actions', () => {
     expect(row.querySelector('[data-label="Status"]')).toBeNull();
     expect(row.textContent).not.toMatch(/waiting|in progress/iu);
     expect(host.textContent).toContain('Recorded draft fixture');
+    expect(host.querySelector('.doctor-minor-record a')?.getAttribute('href')).toBe('/app/doctor/prescriptions?draft=draft');
     expect(host.textContent).not.toContain('Cancelled fixture');
   });
 
@@ -108,6 +111,47 @@ describe('clinician presentation preserves existing scoped actions', () => {
     expect(pulse.textContent).toContain('Several readings share this time');
     expect(pulse.textContent).not.toMatch(/74|97/);
     expect(host.querySelector('[data-vital="spo2"]')?.textContent).toContain('Not recorded');
+  });
+
+  it('shows only confirmed prescription history separately from patient-reported medications and opens source clarifications',async()=>{
+    api.getPatient.mockResolvedValue({
+      name:'Synthetic Patient', allergies:['Editable label',{name:'Recorded label',severity:'critical'}],
+      activeMedications:['Patient-entered fixture medication'],
+    });
+    api.list.mockResolvedValue([{patientId:'synthetic-patient',active:true,scope:['records','prescriptions']}]);
+    api.listPublishedPrescriptionsForPatient.mockResolvedValue({
+      prescriptions:[{ id:'old-prescription',date:'2025-01-01',medicines:[{name:'Historical prescribed fixture'}] }],
+      nextCursor:null,
+    });
+    api.getRecordClarifications.mockResolvedValue({
+      items:[{id:'clarification-id',text:'Synthetic correction context',authorName:'Synthetic author',authorRole:'doctor',createdAt:'2025-02-01T00:00:00Z'}],
+      mayAppend:true,nextCursor:null,
+    });
+    await view([record('source-record','2025-01-05T12:00:00Z','Original source',[
+      value('Heart Rate',75,'bpm'),
+    ])]);
+    const current = [...host.querySelectorAll('.card')].find(card=>card.querySelector('h2')?.textContent==='Patient-reported medication list');
+    expect(current?.textContent).toContain('Patient-entered fixture medication');
+    expect(current?.textContent).not.toContain('Historical prescribed fixture');
+    expect(host.textContent).toContain('Confirmed prescription history');
+    expect(host.textContent).toContain('Historical prescribed fixture');
+    expect(host.textContent).toContain('Clinical verification is not recorded here.');
+    expect(host.textContent).toContain('Other recorded allergy findings: Recorded label');
+    expect(api.listPublishedPrescriptionsForPatient).toHaveBeenCalledWith('synthetic-patient',expect.any(AbortSignal));
+    expect(api.getRecordClarifications).not.toHaveBeenCalled();
+    const open = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent==='Open source record')!;
+    await act(async()=>open.click());
+    const source = host.querySelector('[role="dialog"]')!;
+    expect(source.textContent).toContain('Original source');
+    expect(source.textContent).toContain('Synthetic correction context');
+    expect(source.querySelector('textarea')?.getAttribute('maxlength')).toBe('1000');
+  });
+
+  it('does not request prescription history under a records-only or absent grant',async()=>{
+    api.list.mockResolvedValue([{patientId:'synthetic-patient',active:true,scope:['records']}]);
+    await view([]);
+    expect(api.listPublishedPrescriptionsForPatient).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Prescription history is not available with this access.');
   });
 
   it('does not advertise an invented report expiry, while keeping the existing measured preview request',async()=>{

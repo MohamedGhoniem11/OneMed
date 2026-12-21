@@ -43,6 +43,26 @@ async function checkStaffPortals(origin,browser) {
       await page.goto(origin+"/login"); await signInPersona(page,person);
       await page.waitForURL("**/app/"+homeByRole[person.role],{timeout:25_000});
       assert.equal(await page.getByRole("complementary",{name:"Demo environment"}).count(),1);
+      if (person.role === "doctor") {
+        const draft = page.locator(".doctor-minor-record").filter({ hasText: "Glucose test strips" });
+        await draft.getByRole("link", { name: "Review", exact: true }).click();
+        await page.waitForURL(url => url.searchParams.get("draft") === "sc2_rx_nouran_unpublished");
+        await page.getByRole("heading", { name: "Review saved draft" }).waitFor();
+        await page.getByText("Nouran Hatem Selim", { exact: true }).waitFor();
+        assert.equal(await page.locator('input[type="file"]').count(), 0);
+        await page.getByRole("button", { name: "Discard draft", exact: true }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Discard draft", exact: true }).click();
+        await page.getByText("Unpublished draft discarded.", { exact: true }).waitFor();
+        assert.equal(new URL(page.url()).searchParams.has("draft"), false);
+      }
+      if (person.role === "admin") {
+        await page.goto(origin + "/app/admin/users");
+        await page.getByRole("button", { name: "Review staff requests" }).click();
+        await page.getByText("Heba Badr", { exact: true }).waitFor();
+        const pendingBranch = page.getByRole("article").filter({ hasText: "OneMed Smouha Pharmacy" });
+        await pendingBranch.getByRole("button", { name: "Review request" }).click();
+        await page.getByRole("dialog").getByText("FIXTURE-NEW-PHARMACY-01", { exact: true }).waitFor();
+      }
     } finally { await staff.close(); }
   }
 }
@@ -110,10 +130,11 @@ async function exercise(profile,browser) {
     } else {
       await page.waitForURL("**/app/patient",{timeout:18_000}); assert.equal(await banner.count(),1);
       const cookies=await context.cookies(origin+"/api/auth/");
-      assert.ok(cookies.some(c=>c.name==="onemed_showcase_v3"&&c.httpOnly&&c.sameSite==="Lax"));
+      assert.ok(cookies.some(c=>c.name==="onemed_showcase_v4"&&c.httpOnly&&c.sameSite==="Lax"));
       assert.ok(!cookies.some(c=>c.name==="onemed_rt"));
       const storage=await page.evaluate(()=>Object.keys(localStorage));
-      assert.ok(storage.includes("onemed.showcase-v3.session")); assert.ok(!storage.includes("onemed.dev-main.session"));
+      assert.ok(storage.includes("onemed.showcase-v4.session")); assert.ok(!storage.includes("onemed.dev-main.session"));
+      assert.ok(!storage.includes("onemed.showcase-v3.session"));
       if(profile==="demo") await checkStaffPortals(origin,browser);
     }
     assert.equal(output.includes(marker),false);

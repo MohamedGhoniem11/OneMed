@@ -11,6 +11,6 @@ export const currentDevelopmentProfile = developmentProfile(import.meta.env.DEV,
   typeof __ONEMED_DEV_PROFILE__ === 'undefined' ? undefined : __ONEMED_DEV_PROFILE__);
 export function developmentSessionKey(profile: DevelopmentProfile) {
   if (profile === 'main') return 'onemed.dev-main.session';
-  if (profile === 'demo' || profile === 'fallback') return 'onemed.showcase-v3.session';
+  if (profile === 'demo' || profile === 'fallback') return 'onemed.showcase-v4.session';
   return 'onemed.session';
 }

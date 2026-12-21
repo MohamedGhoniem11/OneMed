@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { isOwnLabDraft } from "./lab-draft-lifecycle.service.js";
+import { validObservationDate } from "../../shared/clinical-observation-date.js";
 import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
 import { validate } from "../utils/schema.js";
@@ -130,7 +132,7 @@ async function persistNormalized({ req, patientId, normalized, meta = {} }) {
     checksum: meta.checksum || null,
     confidence: normalized.confidence ?? null,
     reviewed: !normalized.needsReview,
-    observedAt: normalized.observedAt ?? (normalized.needsReview ? null : new Date().toISOString()),
+    observedAt: normalized.observedAt ?? null,
   };
   const clean = validate(normalized.needsReview ? draftSchema : recordSchema, body);
   const organization = organizationWriteRef(req);
@@ -168,6 +170,7 @@ async function notifyVerified(req, record) {
 /** Manual entry: staff types the values, so no review gate is needed. */
 export async function ingestManual(req) {
   const body = validate(manualRecordSchema, req.body);
+  if (!validObservationDate(body.observedAt)) throw httpError(400, "Enter a valid observation date on or before today.");
   clinicalInstitution(req, body.institutionId);
   await requirePatient(req.patientId);
   checkLabResultType(req, body.type);
@@ -282,7 +285,7 @@ export async function reviewRecord(req) {
   }
   const datePart = typeof selectedDate === "string" ? selectedDate.match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0] : null;
   const observedAt = new Date(selectedDate);
-  if (!selectedDate || !Number.isFinite(observedAt.getTime())
+  if (!validObservationDate(selectedDate) || !Number.isFinite(observedAt.getTime())
       || (typeof selectedDate === "string" && (!datePart || !unambiguousDocumentDate(datePart)))) {
     throw httpError(400, "Invalid observation date.");
   }
@@ -434,19 +437,26 @@ export async function restoreRecord(req, id) {
   });
 }
 
-export async function pendingReview(req) {
+export async function pendingReview(req, { withdrawn = false } = {}) {
+  if (withdrawn) requireLabInstitution(req);
   const institutionId = req.user.role === "lab_staff" ? requireLabInstitution(req) : null;
   const conditions = patientConditions([...await authorizedPatientIds(req, { allowLab: true })]);
   const where = [
-    { field: "status", op: "==", value: "needs_review" },
+    { field: "status", op: "==", value: withdrawn ? "draft_withdrawn" : "needs_review" },
     ...(institutionId ? [{ field: "institutionId", op: "==", value: institutionId }] : []),
   ];
-  const queries = conditions.flatMap((condition) => [DRAFTS, RECORDS].map((collection) =>
-    getStore().query(collection, { where: [condition, ...where], orderBy: [{ field: "createdAt", direction: "desc" }], limit: 50 })));
+  const queries = conditions.flatMap((condition) => (withdrawn ? [DRAFTS] : [DRAFTS, RECORDS]).map((collection) =>
+    getStore().query(collection, { where: [condition, ...where], orderBy: [{ field: "createdAt", direction: "desc" }], limit: 50 })
+      .then(page => ({ items: page.items.map(row => ({ ...row, mayWithdrawDraft: collection === DRAFTS && isOwnLabDraft(req, row) })) }))));
   const pages = await Promise.all(queries);
   const items = pages.flatMap((page) => page.items)
     .filter((record) => !["deleted", "archived"].includes(record.lifecycle)
-      && limitedToLab(req, record, institutionId) && canReviewDraft(req, record))
+      && limitedToLab(req, record, institutionId) && canReviewDraft(req, record)
+      && (!withdrawn || (record.mayWithdrawDraft && record.withdrawnBy === req.user.uid && record.lifecycle === "draft_withdrawn")))
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 50);
+  if (withdrawn) {
+    const allowed = await authorizedPatientIds(req, { allowLab: true });
+    return { items: items.filter(row => allowed.has(row.patientId)).map(({ id, title, patientId }) => ({ id, title, patientId })), nextCursor: null };
+  }
   return { items, nextCursor: null };
 }

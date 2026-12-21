@@ -27,6 +27,10 @@ describe("owner-entered bilingual full names", () => {
     expect((await api.get("/api/users/me").set(headers).expect(200)).body).toMatchObject(names);
     const changed=await api.patch("/api/users/me").set(headers).send({nameEn:"Updated Owner",nameAr:"مالك تجريبي"}).expect(200);
     expect(changed.body).toMatchObject({name:"Updated Owner",nameEn:"Updated Owner",nameAr:"مالك تجريبي"});
+    await getStore().update("patients",body.user.uid,{ name:"Old Cached Name", emergencyPrivacy:{ showInitials:true } });
+    expect((await api.get("/api/patients/me").set(headers).expect(200)).body).toMatchObject({name:"Updated Owner",nameEn:"Updated Owner"});
+    const { preview } = await import("../../src/services/emergency.service.js");
+    expect((await preview(await getStore().get("patients",body.user.uid))).visible).toEqual({initials:"U.O"});
     await api.patch("/api/users/me").set(headers).send({nameAr:"اسم آخر"}).expect(400);
     const legacyClient=await api.patch("/api/users/me").set(headers).send({name:"Updated Again"}).expect(200);
     expect(legacyClient.body).toMatchObject({name:"Updated Again",nameEn:"Updated Again",nameAr:"مالك تجريبي"});
@@ -66,5 +70,23 @@ describe("owner-entered bilingual full names", () => {
     const {body:again}=await login(email);
     expect(nameForLocale(again.user,"en-US")).toBe(pair.nameEn);
     expect(nameForLocale(again.user,"ar-EG")).toBe(pair.nameAr);
+  });
+});
+
+
+describe("staff owner account contact", () => {
+  it.each(["doctor","lab_staff","pharmacy","hospital_admin","admin"])("allows %s to update and clear only their own contact number", async role => {
+    const email = "staff-contact-"+role+"@example.invalid";
+    const {uid}=await getIdp().createUser({email,password,displayName:"Contact Fixture"});
+    await getStore().set("users",uid,{name:"Contact Fixture",email,phone:"01000000001",role,status:"active"});
+    const {body} = await login(email);
+    const headers = { Authorization:"Bearer "+body.accessToken };
+    await api.patch("/api/users/me").set(headers).send({phone:"not a number"}).expect(400);
+    const next=await api.patch("/api/users/me").set(headers).send({phone:"01000000002",role:"admin",institutionId:"wrong"}).expect(200);
+    expect(next.body).toMatchObject({role,phone:"01000000002",email});
+    expect(next.body).not.toHaveProperty("institutionId");
+    const cleared=await api.patch("/api/users/me").set(headers).send({phone:""}).expect(200);
+    expect(cleared.body).toMatchObject({role,phone:"",email});
+    expect(await getStore().get("users",uid)).toMatchObject({role,phone:"",email});
   });
 });

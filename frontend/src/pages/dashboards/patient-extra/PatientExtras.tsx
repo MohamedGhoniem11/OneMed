@@ -1,3 +1,6 @@
+import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { clinicalCopy } from '../../clinical/clinical-source-copy';
 import { CalendarDays, FileImage, Scan, ScanLine } from 'lucide-react';
 import { getDashboardRecords, type DashboardProfile, type DashboardRecords } from '../../../api/care-dashboard';
 import { useAuth } from '../../../auth/AuthContext';
@@ -19,6 +22,8 @@ const loadRecords = (signal: AbortSignal) => getDashboardRecords(undefined, sign
 function RecordedConditions({ source }: { source: PatientReadSource<DashboardProfile> }) {
   const { w } = usePatientExtraCopy();
   const state = usePatientRead(source);
+  const { i18n } = useTranslation();
+  const c = clinicalCopy(i18n.language);
   const conditions = state.data?.conditions ?? [];
   const allergies = state.data?.allergies ?? [];
   return <ExtraPanel title={w.conditions} loading={state.status === 'loading'} failed={state.status === 'error'}
@@ -33,6 +38,7 @@ function RecordedConditions({ source }: { source: PatientReadSource<DashboardPro
         </li>)}</ul> : <Empty message={w.noConditions}/>}
       </div>
       <div><h3>{w.allergy}</h3>
+        <p className="muted">{c.allergyUnknown}</p>
         {allergies.length ? <ul className="patient-extra-tags">{allergies.map((item, i) => <li key={i}>
           <bdi>{item.name}</bdi><Badge tone={item.severity === 'critical' ? 'red' : 'gray'}>
             {item.severity === 'critical' ? w.critical : item.severity === 'other' ? w.other : w.unknown}
@@ -40,6 +46,7 @@ function RecordedConditions({ source }: { source: PatientReadSource<DashboardPro
         </li>)}</ul> : <Empty message={w.noAllergies}/>}
       </div>
     </div>
+    <Link className="btn sm outline" to="/app/patient/settings#reported-health">{c.clinicalEditor}</Link>
   </ExtraPanel>;
 }
 

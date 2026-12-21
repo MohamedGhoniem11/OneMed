@@ -40,9 +40,22 @@ The configured web app normally opens at `http://127.0.0.1:5173`. Start without 
 ### Sign-in security
 
 - All six roles can open **Settings → Change password** and update their own password after confirming the current one. The app ends existing sessions; enrolled PINs, passkeys, and authenticators stay in place.
-- Any account can opt in to a separate sign-in PIN under **Settings**. The PIN is an additional check after the password, not two-factor authentication. Changing it requires the current password and signs out existing sessions.
-- Staff can add a passkey under **Settings** after signing in with their existing authenticator and re-entering their password. Once enrolled, that account signs in with the passkey instead of its old authenticator code. Add a second passkey before relying on the first. Accounts that have not enrolled still use the old authenticator so they are not locked out during migration.
+- OneMed recommends an optional **sign-in PIN** under **Settings**. Users choose their own PINs. A PIN adds a check after the password, but it is not two-factor authentication. Changing it requires the current password and ends existing sessions. Existing configured staff retain their MFA unless an administrator changes the policy or an authorized migration applies to their account.
+- In **Settings**, a system administrator can enable optional MFA or disable it for the app, with current password confirmation. With MFA available, people can enroll an authenticator app from their Settings and eligible staff can enroll a passkey. With MFA disabled, users can choose to set up a PIN or continue without one. Enabling the policy again does not reactivate old enrollments.
+- OneMed sign-in MFA is separate from signup/contact verification and Firebase provider configuration. Keep independent MFA enabled for staff and administrators who can access real data.
 - Passkeys are bound to the exact configured `PUBLIC_BASE_URL` origin. Use that address in the browser (localhost for a local setup, HTTPS for a hosted setup). A different host is not interchangeable. Do not share a service-account key or relax session and verification settings to work around an enrollment error.
+
+### Registration for organization staff
+
+Lab staff, pharmacy users, and hospital administrators can request access from **Register**. They enter both name spellings, their email address, and their organization. No password or account is created at this step. Save the private receipt to check the decision; it expires after 30 days.
+
+In **System Admin → Users → Review staff requests**, an administrator can review requests, decline with an optional applicant-visible reason, or approve and create an invitation. Administrators can also start an invitation without a request. Verify the applicant and their affiliation before sharing the expiring invitation privately. OneMed does not send it automatically. System administrator accounts are provisioned separately.
+
+Staff can join a listed facility or submit an unlisted one for review. Applicant names and their role are separate from a facility's name, branch, and private licensing information. A new facility does not become active until its first contact accepts the invitation and a system administrator approves the facility separately.
+
+An admin can optionally require an expiring temporary password when issuing an invitation. The recipient sets a different permanent password; the admin does not see it.
+
+See the [workflow plan](documentation/WORKFLOW-IMPROVEMENT-PLAN.md), [six-role audit](documentation/ROLE-WORKFLOW-AUDIT.md), and [clinical correction rules](documentation/CLINICAL-RECORD-CORRECTIONS.md) for tested behavior and remaining limits.
 
 ## What to try
 

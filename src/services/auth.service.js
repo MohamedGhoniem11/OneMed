@@ -4,6 +4,7 @@ import { env } from "../config/env.js";
 import { getStore } from "../store/index.js";
 import { appendAudit } from "./audit.service.js";
 import * as mfa from "./mfa.service.js";
+import { accountPolicy, getMfaPolicy } from "./mfa-policy.service.js";
 import * as otp from "./otp.service.js";
 import { startPinChallenge, consumePinChallenge } from "./login-pin.service.js";
 import { verifyPinChallenge } from "./session.service.js";
@@ -30,25 +31,26 @@ function httpStatusForAuthError(error) {
   }
 }
 
-export function safeUser(user) {
+export function safeUser(user, activeMfa = false) {
   return {
     id: user.id,
     uid: user.id,
     name: user.name,
     ...(user.nameEn && { nameEn: user.nameEn }),
     ...(user.nameAr && { nameAr: user.nameAr }),
+    ...(user.workTitle && { workTitle: user.workTitle }),
     email: user.email,
     phone: user.phone ?? "",
     role: user.role,
     status: user.status ?? "active",
     emailVerified: user.emailVerified === true,
-    mfaEnabled: env.mfaEnabled && user.mfaEnabled === true,
+    mfaEnabled: activeMfa,
   };
 }
 
 function sessionPayload(user, session) {
   return {
-    user: safeUser(user),
+    user: safeUser(user, session.session?.mfa === true),
     accessToken: session.accessToken,
     idToken: session.accessToken, // backwards-compatible alias for older clients
     tokenType: "Bearer",
@@ -146,7 +148,8 @@ export async function register(data) {
       status,
       emailVerified: false,
       mfaEnabled: false,
-      emergencyContact: data.emergencyContact,
+      legacyMfaOptOut: true,
+      ...(data.role === "patient" && data.emergencyContact ? { emergencyContact: data.emergencyContact } : {}),
       createdAt: now,
       updatedAt: now,
     });
@@ -207,11 +210,12 @@ export async function verifyRegistrationOtp({ challengeId, code }) {
     resourceId: user.id,
   });
 
+  const mfaRequired = accountPolicy(await getMfaPolicy(), user).mode === "legacy" && requiresMfa(user.role);
   return {
     verified: true,
     user: safeUser(updated),
-    next: requiresMfa(user.role) ? "login_mfa" : "login",
-    mfaRequired: requiresMfa(user.role),
+    next: mfaRequired ? "login_mfa" : "login",
+    mfaRequired,
   };
 }
 
@@ -303,11 +307,12 @@ export async function verifyLoginPin({ pinToken, pin }, meta = {}) {
 // Password and, if enrolled, the optional PIN have been checked. An independent
 // staff factor is still required wherever the deployment policy mandates it.
 async function continueLogin(user, meta, pinVerified = false) {
-  if (staffUsesPasskey(user)) {
-    return { ...(await beginStaffPasskeyLogin(user, pinVerified)), user: safeUser(user) };
+  const policy = accountPolicy(await getMfaPolicy(), user);
+  if (staffUsesPasskey(user, policy)) {
+    return { ...(await beginStaffPasskeyLogin(user, pinVerified, policy)), user: safeUser(user, true) };
   }
-  if (env.mfaEnabled && requiresMfa(user.role)) {
-    const enabled = await mfa.isMfaEnabled(user.id);
+  const enabled = await mfa.isMfaEnabled(user, policy);
+  if (enabled || (policy.mode === "legacy" && requiresMfa(user.role))) {
     if (enabled) {
       await audit({
         actorId: user.id,
@@ -317,9 +322,9 @@ async function continueLogin(user, meta, pinVerified = false) {
       });
       return {
         mfaRequired: true,
-        mfaToken: signMfaToken(user, pinVerified),
+        mfaToken: signMfaToken(user, pinVerified, policy.revision),
         expiresIn: env.authMfaTokenTtlSeconds,
-        user: safeUser(user),
+        user: safeUser(user, true),
       };
     }
     await audit({
@@ -330,7 +335,7 @@ async function continueLogin(user, meta, pinVerified = false) {
     });
     return {
       mfaSetupRequired: true,
-      setupToken: signMfaSetupToken(user, pinVerified),
+      setupToken: signMfaSetupToken(user, pinVerified, policy.revision),
       expiresIn: env.authMfaTokenTtlSeconds,
       user: safeUser(user),
     };
@@ -350,13 +355,14 @@ async function continueLogin(user, meta, pinVerified = false) {
 
 // Called only after successful WebAuthn assertion verification and single-use
 // challenge consumption, never directly from a client-provided proof flag.
-export async function completeStaffPasskeyLogin(user, meta, pinVerified) {
+export async function completeStaffPasskeyLogin(user, meta, pinVerified, revision) {
   const active = await requireActiveUser(user.id);
-  if (!staffUsesPasskey(active) || active.role !== user.role ||
+  const policy = accountPolicy(await getMfaPolicy(), user);
+  if (policy.revision !== revision || !staffUsesPasskey(active, policy) || active.role !== user.role ||
       (user.credentialEpoch ?? null) !== (active.credentialEpoch ?? null)) {
     throw httpError(401, "Sign in again.");
   }
-  const session = await createSession(user, { ...meta, mfa: true, pinVerified, requireCurrentAccount: true });
+  const session = await createSession(user, { ...meta, mfa: true, mfaPolicyRevision: revision, pinVerified, requireCurrentAccount: true });
   const now = new Date();
   const updated = await getStore().update(USERS, user.id, { lastLoginAt: now, updatedAt: now });
   await audit({ actorId: user.id, actorRole: user.role, action: "login_success", resourceType: "auth", metadata: { mfa: true } });
@@ -366,20 +372,20 @@ export async function completeStaffPasskeyLogin(user, meta, pinVerified) {
 export async function verifyLoginMfa({ mfaToken, code }, meta = {}) {
   const token = verifyMfaToken(mfaToken);
   const user = await requireActiveUser(token.uid);
-  if (staffUsesPasskey(user)) throw httpError(403, "Use your passkey to sign in.");
+  const policy = accountPolicy(await getMfaPolicy(), user);
+  if (staffUsesPasskey(user, policy)) throw httpError(403, "Use your passkey to sign in.");
   if (user.role !== token.role || (user.credentialEpoch ?? null) !== token.credentialEpoch) {
     throw httpError(401, "Invalid or expired challenge token");
   }
-  if (!requiresMfa(user.role)) throw httpError(400, "MFA is not required for this account");
-  await mfa.verifyLoginMfa(user, code);
+  if (policy.revision !== token.policyRevision) throw httpError(401, "Invalid or expired challenge token");
+  await mfa.verifyLoginMfa(user, code, policy, token.nonce);
 
   const now = new Date();
   const updated = await getStore().update(USERS, user.id, {
     lastLoginAt: now,
-    mfaEnabled: true,
     updatedAt: now,
   });
-  const session = await createSession(user, { ...meta, mfa: true, pinVerified: token.pinVerified, requireCurrentAccount: true });
+  const session = await createSession(user, { ...meta, mfa: true, mfaPolicyRevision: policy.revision, pinVerified: token.pinVerified, requireCurrentAccount: true });
   await audit({
     actorId: user.id,
     actorRole: user.role,
@@ -393,12 +399,14 @@ export async function verifyLoginMfa({ mfaToken, code }, meta = {}) {
 export async function beginMfaSetup({ setupToken }) {
   const token = verifyMfaSetupToken(setupToken);
   const user = await requireActiveUser(token.uid);
-  if (staffUsesPasskey(user)) throw httpError(403, "Use your passkey to sign in.");
   if (user.role !== token.role || (user.credentialEpoch ?? null) !== token.credentialEpoch) {
     throw httpError(401, "Invalid or expired challenge token");
   }
-  if (!requiresMfa(user.role)) throw httpError(400, "MFA is not required for this account");
-  if (await mfa.isMfaEnabled(user.id)) throw httpError(409, "MFA is already enabled; sign in with your authenticator code");
+  const policy = accountPolicy(await getMfaPolicy(), user);
+  if (policy.mode !== "legacy" || policy.revision !== token.policyRevision || !requiresMfa(user.role) || staffUsesPasskey(user, policy)) {
+    throw httpError(401, "Invalid or expired challenge token");
+  }
+  if (await mfa.isMfaEnabled(user)) throw httpError(409, "MFA is already enabled; sign in with your authenticator code");
   const result = await mfa.beginMfaSetup(user);
   await audit({
     actorId: user.id,
@@ -413,11 +421,13 @@ export async function beginMfaSetup({ setupToken }) {
 export async function enableMfa({ setupToken, code }) {
   const token = verifyMfaSetupToken(setupToken);
   const user = await requireActiveUser(token.uid);
-  if (staffUsesPasskey(user)) throw httpError(403, "Use your passkey to sign in.");
   if (user.role !== token.role || (user.credentialEpoch ?? null) !== token.credentialEpoch) {
     throw httpError(401, "Invalid or expired challenge token");
   }
-  if (!requiresMfa(user.role)) throw httpError(400, "MFA is not required for this account");
+  const policy = accountPolicy(await getMfaPolicy(), user);
+  if (policy.mode !== "legacy" || policy.revision !== token.policyRevision || !requiresMfa(user.role) || staffUsesPasskey(user, policy)) {
+    throw httpError(401, "Invalid or expired challenge token");
+  }
   const result = await mfa.enableMfa(user, code);
   await audit({
     actorId: user.id,
@@ -452,7 +462,7 @@ export async function refreshSessionForRequest(refreshToken, meta = {}) {
     action: "session_refreshed",
     resourceType: "auth",
   });
-  return { ...sessionPayload(user, tokens), refreshToken: tokens.refreshToken };
+  return { ...sessionPayload(user, { ...tokens, session }), refreshToken: tokens.refreshToken };
 }
 
 export async function logout(sessionId, actor = {}) {

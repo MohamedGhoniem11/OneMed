@@ -5,12 +5,13 @@ import { env } from "../config/env.js";
 import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
 import { appendAudit } from "./audit.service.js";
+import { accountPolicy, getMfaPolicy } from "./mfa-policy.service.js";
 import * as otp from "./otp.service.js";
 
 /**
  * Admin provisioning of staff accounts (lab staff, pharmacy, hospital admin).
  * They cannot self-register. The admin chooses a temporary password, the new
- * user must complete OTP verification and TOTP MFA when enabled.
+ * user must complete OTP verification when enabled. Legacy system administrator provisioning retains its MFA requirement.
  */
 
 const USERS = "users";
@@ -75,6 +76,7 @@ export async function createStaffAccount({ name, email, password, role, phone, e
       status,
       emailVerified: false,
       mfaEnabled: false,
+      ...(role !== "admin" && { legacyMfaOptOut: true }),
       emergencyContact,
       createdBy: actor.uid,
       createdAt: now,
@@ -133,10 +135,11 @@ export async function verifyStaffOtp({ challengeId, code }, actor, _meta = {}) {
     metadata: { verifiedBy: actor.uid },
   }).catch(() => console.error("[audit] append failed"));
 
+  const mfaRequired = accountPolicy(await getMfaPolicy(), updated).mode === "legacy" && requiresMfa(updated.role);
   return {
     verified: true,
     user: { id: updated.id, name: updated.name, email: updated.email, role: updated.role, status: updated.status },
-    next: requiresMfa(user.role) ? "login_mfa" : "login",
-    mfaRequired: requiresMfa(user.role),
+    next: mfaRequired ? "login_mfa" : "login",
+    mfaRequired,
   };
 }

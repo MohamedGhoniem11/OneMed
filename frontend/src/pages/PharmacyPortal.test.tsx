@@ -154,6 +154,25 @@ describe('Plan 06 pharmacy staff UI', () => {
     expect(cards()[0].textContent).toContain('دواء Fixture A');
   });
 
+  it('removes an obsolete business phone and coordinates without changing any other field', async () => {
+    api.getPharmacyProfile.mockResolvedValue({ ...profile, location: { lat: 30, lng: 31 } });
+    api.savePharmacyProfile.mockResolvedValue({ ...profile, phone: '', location: null });
+    await render(<PharmacyProfile/>);
+    const phone = inputByLabel('Phone Number');
+    expect(phone.required).toBe(false);
+    await enter(phone, '');
+    await enter(inputByLabel('Latitude'), '');
+    await click('Save changes');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('together');
+    expect(api.savePharmacyProfile).not.toHaveBeenCalled();
+    await enter(inputByLabel('Longitude'), '');
+    await click('Save changes');
+    expect(api.savePharmacyProfile).toHaveBeenCalledExactlyOnceWith({ phone: '', location: null });
+    expect(button('Save changes').disabled).toBe(true);
+    expect(inputByLabel('Latitude').value).toBe('');
+    expect(inputByLabel('Longitude').value).toBe('');
+  });
+
   it('retries own-profile loading, keeps the approved name read-only and saves only changed hours', async () => {
     api.getPharmacyProfile.mockRejectedValueOnce(new api.ApiError(503)).mockResolvedValue(profile);
     api.savePharmacyProfile.mockRejectedValueOnce(new api.ApiError(409))

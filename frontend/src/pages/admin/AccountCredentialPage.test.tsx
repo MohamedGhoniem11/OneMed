@@ -63,10 +63,29 @@ describe('one-time admin account links', () => {
     expect(node.textContent).toContain('OneMed has not sent an email');
   });
 
+  it('requires a different personal password when the administrator supplied a temporary one', async () => {
+    await act(async () => root.render(<MemoryRouter><AccountCredentialPage kind="invite" /></MemoryRouter>));
+    const form = node.querySelector('form')!;
+    const temporary = form.querySelector<HTMLInputElement>('[name="activation-password"]')!;
+    const chosen = form.querySelector<HTMLInputElement>('[name="new-password"]')!;
+    const confirmation = form.querySelector<HTMLInputElement>('[name="confirm-password"]')!;
+    await act(async () => { for (const field of [temporary, chosen, confirmation]) change(field, 'Synthetic-Temporary-123'); });
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(store.complete).not.toHaveBeenCalled();
+    expect(node.textContent).toContain('choose a different personal password');
+    await act(async () => { for (const field of [chosen, confirmation]) change(field, 'Synthetic-Personal-321'); });
+    await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(store.complete).toHaveBeenCalledWith('invite', store.token, 'Synthetic-Personal-321','Synthetic-Temporary-123');
+    expect(store.forget).toHaveBeenCalledWith('invite');
+    expect(node.querySelector('input')).toBeNull();
+    expect(node.textContent).not.toContain('Synthetic-Temporary-123');
+  });
+
   it('requires a matching password and discards the form and link after confirmation', async () => {
     await act(async () => root.render(<MemoryRouter><AccountCredentialPage kind="invite" /></MemoryRouter>));
     const form = node.querySelector('form')!;
-    const [chosen, confirmation] = form.querySelectorAll('input');
+    const chosen = form.querySelector<HTMLInputElement>('[name="new-password"]')!;
+    const confirmation = form.querySelector<HTMLInputElement>('[name="confirm-password"]')!;
     await act(async () => {
       change(chosen, 'Synthetic-Password-1');
       change(confirmation, 'Different-Synthetic-Password');

@@ -2,10 +2,11 @@ import { useId, useCallback, useState, type FormEvent } from 'react';
 import { Badge, ConfirmDialog, Field } from '../../../components/ui';
 import { useAuth } from '../../../auth/AuthContext';
 import { AdminDialog, AdminPage, AdminProblem, AdminReceipt } from '../shared';
-import { deactivateHospitalStaff, getHospitalProfile, inviteHospitalStaff, listHospitalStaff,
+import { deactivateHospitalStaff, getHospitalProfile, inviteHospitalStaff, listHospitalStaff, reactivateHospitalStaff,
   type ManualInvite, type StaffRow, type Status } from './api';
 import { operationDate, useOperationsCopy, type OperationsCopy } from './copy';
 import { OperationData, OperationPager } from './OperationParts';
+import { useFacilityCopy } from '../../public-ui/facility-copy';
 import { errorStatus, useOperationList, useOperationRead } from './useOperations';
 
 export function HospitalStaffPage() {
@@ -15,6 +16,7 @@ export function HospitalStaffPage() {
 }
 function StaffPage({ viewer }: {viewer:string}) {
   const { copy, locale } = useOperationsCopy();
+  const facilityCopy = useFacilityCopy();
   const profile = useOperationRead(getHospitalProfile);
   const [status, setStatus] = useState<Status | ''>('');
   const fetchStaff = useCallback(async (cursor: string | undefined, signal: AbortSignal) => {
@@ -32,15 +34,18 @@ function StaffPage({ viewer }: {viewer:string}) {
   const inviteDone = (result: ManualInvite) => {
     askInvite(false); setReceipt(result); list.refresh();
   };
-  async function deactivate() {
+  const restoring = target?.status === 'inactive';
+  async function changeAccess() {
     if (!target || target.id === viewer || !canEdit || busy) return;
+    if (restoring && !target.canReactivate) return;
     setBusy(true); setProblem(''); setNotice('');
     try {
-      await deactivateHospitalStaff(target.id);
-      setNotice(copy.deactivated);
+      if (restoring) await reactivateHospitalStaff(target.id);
+      else await deactivateHospitalStaff(target.id);
+      setNotice(restoring ? copy.reactivated : copy.deactivated);
       list.refresh();
     } catch (error) {
-      setProblem(errorStatus(error) === 409 ? copy.deactivateConflict : copy.updateError);
+      setProblem(errorStatus(error) === 409 ? (restoring ? copy.reactivateConflict : copy.deactivateConflict) : copy.updateError);
     } finally { setBusy(false); setTarget(null); }
   }
   return <AdminPage sheetDialogs title={copy.staff} description={copy.staffHelp}
@@ -68,12 +73,15 @@ function StaffPage({ viewer }: {viewer:string}) {
           {list.page.rows.map(row => <li key={row.id}>
             <dl className="hospital-op-data">
               <OperationData label={copy.name}><strong dir="auto">{row.name || copy.notProvided}</strong> {row.id === viewer && <Badge tone="gray">{copy.yourAccount}</Badge>}</OperationData>
+              {row.workTitle && <OperationData label={facilityCopy.reviewTitle}><bdi>{row.workTitle}</bdi></OperationData>}
               <OperationData label={copy.email}>{row.email || copy.notProvided}</OperationData>
               <OperationData label={copy.status}><Badge tone={row.status === 'active' ? 'green' : 'gray'}>{copy[row.status]}</Badge></OperationData>
               <OperationData label={copy.lastActive}>{operationDate(row.lastActiveAt, locale) || copy.withheld}</OperationData>
             </dl>
-            {canEdit && row.id !== viewer && row.status === 'active' && <div className="hospital-op-row-actions">
-              <button type="button" className="btn danger" onClick={() => setTarget(row)}>{copy.deactivate}</button>
+            {canEdit && row.id !== viewer && (row.status === 'active' || row.canReactivate) && <div className="hospital-op-row-actions">
+              <button type="button" className={row.status === 'active' ? 'btn danger' : 'btn outline'} onClick={() => setTarget(row)}>
+                {row.status === 'active' ? copy.deactivate : copy.reactivate}
+              </button>
             </div>}
           </li>)}
         </ul>}
@@ -95,9 +103,9 @@ function StaffPage({ viewer }: {viewer:string}) {
     </div>
     {inviting && canEdit && <StaffInvite copy={copy} onClose={(verify) => { askInvite(false); if (verify) list.refresh(); }} onSaved={inviteDone}/>}
     {receipt && <AdminReceipt receipt={receipt} kind="invite" onClose={() => setReceipt(null)}/>}
-    {target && <ConfirmDialog title={copy.deactivateTitle} confirmLabel={copy.deactivate}
-      message={(target.name ? target.name + '. ' : '') + copy.deactivateHelp}
-      busy={busy || !canEdit} onConfirm={() => void deactivate()} onClose={() => { if (!busy) setTarget(null); }}/>}
+    {target && <ConfirmDialog variant={restoring ? 'primary' : 'danger'} title={restoring ? copy.reactivateTitle : copy.deactivateTitle} confirmLabel={restoring ? copy.reactivate : copy.deactivate}
+      message={(target.name ? target.name + '. ' : '') + (restoring ? copy.reactivateHelp : copy.deactivateHelp)}
+      busy={busy || !canEdit} onConfirm={() => void changeAccess()} onClose={() => { if (!busy) setTarget(null); }}/>}
   </AdminPage>;
 }
 

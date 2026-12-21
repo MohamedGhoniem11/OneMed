@@ -5,6 +5,8 @@ import { appendRequestAudit } from "../services/audit.service.js";
 const mounts = new Map(Object.entries({
   "/api/admin": "audit",
   "/api/admin/accounts": "user",
+  "/api/admin/staff-registration": "auth",
+  "/api/staff-registration": "auth",
   "/api/ai": "ai",
   "/api/analytics": "analytics",
   "/api/analytics/dashboard": "analytics",

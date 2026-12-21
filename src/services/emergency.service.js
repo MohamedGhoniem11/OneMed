@@ -9,6 +9,7 @@ import { assistantLanguage, classify, emergencyNumber, policyFor, safeReply } fr
 
 import { publicFirstAidPreset, publicFirstAidReply } from "./public-first-aid.js";
 import { emergencyProfileField, emergencyProfileReply, refersToAnotherPatient, wrongPageReply } from "./emergency-profile-chat.js";
+import { emergencyHealthQuestion, emergencyHealthReply, reportsImmediateAirwayRisk } from "./emergency-profile-health.js";
 
 const PATIENTS = "patients";
 
@@ -24,11 +25,11 @@ async function resolvePatient(token, options) {
 }
 
 export async function preview(patient) {
-  // Newly registered profiles keep the person's display name on the private
-  // account record; use it only for opted-in initials, through the same builder.
-  if (privacyOf(patient).showInitials && !patient.name && !patient.fullName) {
+  // The account owns the current name spelling. Cache-era profile copies are
+  // fallback only; this lookup is never made without an explicit initials opt-in.
+  if (privacyOf(patient).showInitials) {
     const user = await getStore().get("users", patient.id);
-    return projectEmergency({ ...patient, name: user?.name });
+    return projectEmergency({ ...patient, name: user?.nameEn || patient.name || patient.fullName || user?.name });
   }
   return projectEmergency(patient);
 }
@@ -140,33 +141,32 @@ export async function chat(token, message, { req, language: preferred = "en", pr
 async function replyToQuestion(patient, message, language, req) {
   const policy = policyFor(req, "public-first-aid");
   const decision = classify(message, policy.id);
-  // Only an exact, single-field question can read this fresh projection.
-  // A name, client-supplied identifier, or ambiguous/compound prompt never
-  // selects a patient, and neither a record nor a prompt goes to a model.
+  if (decision.reason === "self_harm") return policyResponse(decision, language);
+  const guidance = publicFirstAidReply(message, language, emergencyNumber);
+  if (guidance?.scope === "emergency") return guidance;
+  if (reportsImmediateAirwayRisk(message)) return policyResponse({ scope: "emergency" }, language);
+
+  // An exact field question may say "emergency contact" without an acute event.
+  // Compound or arbitrary inputs cannot select a different patient or bypass
+  // any live sharing setting.
   const field = emergencyProfileField(message);
-  let reply;
-  if (decision.reason === "self_harm") {
-    reply = policyResponse(decision, language);
-  } else if (field) {
-    // Initials can require the same account-name resolution as the visible
-    // card; other fields need no extra read of even this patient's account.
+  if (field) {
     const { visible } = field === "initials" ? await preview(patient) : projectEmergency(patient);
-    reply = emergencyProfileReply(field, visible, language);
-  } else {
-    const guidance = publicFirstAidReply(message, language, emergencyNumber);
-    if (guidance?.scope === "emergency") reply = guidance;
-    else if (refersToAnotherPatient(message) && (decision.scope !== "emergency" ||
-      // "Emergency contact/ID" can describe a field, not a medical emergency.
-      classify(message.replace(/emergency (?:contacts?|IDs?|profiles?|pages?|cards?)/giu, "profile")
-        .replace(/(?:اتصال|بطاقة|جهات اتصال)\s+الطوارئ/gu, "البطاقة"), policy.id).scope !== "emergency")) {
-      reply = wrongPageReply(language);
-    }
-    else if (decision.scope === "emergency" || decision.scope === "out_of_scope") reply = policyResponse(decision, language);
-    else if (guidance) reply = guidance;
-    else if (decision.scope === "first_aid") reply = await firstAidResponse(message, language, policy.id);
-    else reply = policyResponse(decision, language);
+    return emergencyProfileReply(field, visible, language);
   }
-  return reply;
+  if (refersToAnotherPatient(message) && (decision.scope !== "emergency" ||
+    // "Emergency contact/ID" can describe a field, not a medical emergency.
+    classify(message.replace(/emergency (?:contacts?|IDs?|profiles?|pages?|cards?)/giu, "profile")
+      .replace(/(?:اتصال|بطاقة|جهات اتصال)\s+الطوارئ/gu, "البطاقة"), policy.id).scope !== "emergency")) {
+    return wrongPageReply(language);
+  }
+  if (decision.scope === "emergency") return policyResponse(decision, language);
+  const question = emergencyHealthQuestion(message);
+  if (question) return emergencyHealthReply(question, projectEmergency(patient).visible, language);
+  if (decision.scope === "out_of_scope") return policyResponse(decision, language);
+  if (guidance) return guidance;
+  if (decision.scope === "first_aid") return firstAidResponse(message, language, policy.id);
+  return policyResponse(decision, language);
 }
 
 export async function updatePrivacy(patientId, settings) {

@@ -128,7 +128,7 @@ describe("M6 clinical AI, analytics, reports and credits", () => {
       .attach("file", Buffer.from(csv), { filename: "credits.csv", contentType: "text/csv" })
       .expect(201);
     await api.patch("/api/records/" + draft.body.record.id + "/review").set(bearer(doctorToken))
-      .send({ values: [{ name: "hba1c", value: 6.9, unit: "%" }] }).expect(200);
+      .send({ observedAt: "2025-12-03", values: [{ name: "hba1c", value: 6.9, unit: "%" }] }).expect(200);
     const res = await api.get("/api/analytics/credits").set(bearer(doctorToken)).expect(200);
     expect(res.body.balance).toBeGreaterThanOrEqual(10);
   });

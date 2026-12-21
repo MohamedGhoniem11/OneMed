@@ -22,6 +22,7 @@ vi.mock('../auth/AuthContext', () => ({
 vi.mock('../api/client', () => ({
   API_MODE: 'api',
   SESSION_EXPIRED_EVENT:'fixture:session-expired',
+  authenticatorSettings:async()=>({recommendPin:false}),
   searchPatients:fakes.searchPatients,
   list:async()=>[],
   listNotifications: fakes.listNotifications,

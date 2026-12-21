@@ -8,7 +8,7 @@ export type AdminOrganizationRole = 'hospital_admin' | 'lab_staff' | 'pharmacy';
 export type OrganizationType = 'hospital' | 'lab' | 'pharmacy';
 
 export type Account = {
-  id: string; name: string; email: string; role: Role; status: AccountStatus;
+  id: string; name: string; email: string; role: Role; status: AccountStatus; workTitle?: string;
   institutionId: string | null; organizationAdmin: boolean; createdAt: string | null; lastLoginAt: string | null;
 };
 export type AccountFilters = { q: string; role: Role | ''; status: AccountStatus | '' };
@@ -69,7 +69,7 @@ export type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 export const EMPTY_AUDIT: AuditFilters = { action: '', actorRole: '', category: '', from: '', until: '' };
 
 export const AUDIT_ACTION_OPTIONS = [
-  'login_pin_enabled','login_pin_changed','login_pin_disabled','staff_passkey_enrolled',
+  'login_pin_enabled','login_pin_changed','login_pin_disabled','staff_passkey_enrolled','authenticator_policy_changed',
   'login_success','login_failed','logout','mfa_enabled','user_activated','user_deactivated','user_role_changed',
   'organization_created','organization_status_changed','organization_permissions_updated','organization_admin_assigned',
   'hospital_doctor_invited','hospital_doctor_deactivated','hospital_roster_reassigned',

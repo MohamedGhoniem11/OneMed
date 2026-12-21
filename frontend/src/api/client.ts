@@ -1,3 +1,4 @@
+import { validObservationDate } from '../../../shared/clinical-observation-date.js';
 import { loadDB, saveDB, findUserByEmail, DEMO_PASSWORDS, roleHome } from '../data/demo';
 import { currentDevelopmentProfile, developmentSessionKey } from '../development-profile';
 import type {
@@ -96,10 +97,10 @@ export async function adminAuditCsv(path: string, signal?: AbortSignal, retried 
   return response;
 }
 
-export async function completeAccountLink(kind: 'invite' | 'reset', tokenValue: string, password: string) {
+export async function completeAccountLink(kind: 'invite' | 'reset', tokenValue: string, password: string, temporaryPassword?: string) {
   const path = kind === 'invite' ? '/auth/accept-invite' : '/auth/complete-password-reset';
   const result = await http<{ accepted?: boolean; reset?: boolean }>(path, {
-    method: 'POST', body: JSON.stringify({ token: tokenValue, password }), credentials: 'omit',
+    method: 'POST', body: JSON.stringify({ token: tokenValue, password, ...(kind === 'invite' && temporaryPassword && { temporaryPassword }) }), credentials: 'omit',
     referrerPolicy: 'no-referrer', cache: 'no-store',
   });
   if ((kind === 'invite' ? result.accepted : result.reset) !== true) {
@@ -147,7 +148,7 @@ export function normalizeRecord(r: any): any {
   const values = Array.isArray(raw) ? raw : (r.data && typeof r.data === 'object'
     ? Object.entries(r.data).map(([name, value]: any) => ({ name, value, unit: '', flag: '' }))
     : []);
-  return { ...r, date: r.date || r.observedAt || r.createdAt, institution: r.institution || r.institutionId || '', values };
+  return { ...r, type: r.type === 'vital' ? 'vitals' : r.type, date: r.date || r.observedAt || r.createdAt, institution: r.institution || r.institutionId || '', values };
 }
 export function normalizePatient(p: any): any {
   if (!p) return p;
@@ -345,7 +346,7 @@ export async function enableMfa(setupToken: string, code: string): Promise<void>
 
 export type RegisterPayload = {
   nameEn:string; nameAr:string; email:string; password:string; role:Role; phone:string;
-  emergencyContact:User['emergencyContact'];
+  emergencyContact?:User['emergencyContact'];
   patient?:{nationalId:string;dateOfBirth:string;gender:'male'|'female';bloodGroup?:string;city:string;address?:string;allergies?:string[];chronicDiseases?:string[]};
   doctor?:{specialty:string;licenseNumber:string;city:string;clinicName?:string};
 };
@@ -361,9 +362,10 @@ export async function register(payload: RegisterPayload): Promise<RegistrationRe
   await wait(); const db = loadDB();
   if (db.users.some(u=>u.email.toLowerCase()===payload.email.toLowerCase())) throw new ApiError(409,'Email already exists');
   const uidValue = uid('user');
+  if (payload.role==='patient' && !payload.emergencyContact) throw new ApiError(400, 'An emergency contact is required for a patient.');
   const user: User & { demoPassword?: string } = {
     uid:uidValue, name:payload.nameEn, nameEn:payload.nameEn, nameAr:payload.nameAr, email:payload.email, phone:payload.phone, role:payload.role,
-    emergencyContact:payload.emergencyContact, status:'active',
+    ...(payload.role==='patient' && payload.emergencyContact && {emergencyContact:payload.emergencyContact}), status:'active',
     demoPassword:payload.password,
   };
   db.users.push(user);
@@ -559,8 +561,29 @@ export async function listPrescriptions({ limit, startAfter }: { limit?: number;
   return { prescriptions: page.prescriptions.map(normMeds), nextCursor: page.nextCursor };
 }
 
+export async function listPublishedPrescriptionsForPatient(patientId: string, signal?: AbortSignal, startAfter?: string): Promise<PrescriptionPage> {
+  const page = await http<{ prescriptions: PrescriptionWire[]; nextCursor: string | null }>(
+    '/prescriptions/patient/' + encodeURIComponent(patientId) + queryString({ limit: 12, startAfter }),
+    { cache: 'no-store', signal }, token(),
+  );
+  return {
+    prescriptions: page.prescriptions.filter(row => row.patientId === patientId && row.status === 'confirmed').map(normMeds),
+    nextCursor: page.nextCursor,
+  };
+}
+
 export async function getPrescription(id: string): Promise<Prescription> {
   return normMeds(await http<PrescriptionWire>('/prescriptions/' + encodeURIComponent(id), { cache: 'no-store' }, token()));
+}
+
+export async function getSavedPrescriptionDraft(id: string, signal?: AbortSignal): Promise<Prescription> {
+  return normMeds(await http<PrescriptionWire>('/prescriptions/' + encodeURIComponent(id) + '/draft',
+    { cache: 'no-store', referrerPolicy: 'no-referrer', signal }, token()));
+}
+
+export async function discardSavedPrescriptionDraft(id: string): Promise<{id: string; status: 'discarded'}> {
+  return http('/prescriptions/' + encodeURIComponent(id) + '/draft',
+    { cache: 'no-store', referrerPolicy: 'no-referrer', method: 'DELETE' }, token());
 }
 
 export async function extractPrescription(file: File) {
@@ -730,12 +753,27 @@ export async function listRecords(patientId?: string, type?: string): Promise<Me
   if (API_MODE === 'api') {
     const params = new URLSearchParams();
     if (patientId) params.set('patientId', patientId);
-    if (type) params.set('type', type);
+    if (type) params.set('type', type === 'vitals' ? 'vital' : type);
     const r = await http<{items:any[]}>(`/records${params.size?`?${params}`:''}`, {}, token());
     return r.items.map(normalizeRecord);
   }
   const db = loadDB();
   return db.records.filter(r => (!patientId || r.patientId === patientId) && (!type || r.type === type));
+}
+
+export type RecordClarification = {
+  id: string; text: string; authorRole: 'doctor' | 'lab_staff';
+  authorName?: string; authorNameEn?: string; authorNameAr?: string; createdAt: string;
+};
+type RecordClarificationPage = { items: RecordClarification[]; nextCursor: string | null; mayAppend: boolean };
+const clarificationsRoute = (recordId: string) => '/records/' + encodeURIComponent(recordId) + '/clarifications';
+export function getRecordClarifications(recordId: string, cursor?: string, signal?: AbortSignal): Promise<RecordClarificationPage> {
+  if (API_MODE !== 'api') return Promise.resolve({ items: [], nextCursor: null, mayAppend: false });
+  return http(clarificationsRoute(recordId) + queryString({ cursor }), { cache: 'no-store', signal }, token());
+}
+export function publishRecordClarification(recordId: string, text: string, clientId: string, signal?: AbortSignal): Promise<{ item: RecordClarification }> {
+  if (API_MODE !== 'api') return Promise.reject(new ApiError(503, 'Record clarifications require OneMed.'));
+  return http(clarificationsRoute(recordId), { method: 'POST', body: JSON.stringify({ text, clientId }), cache: 'no-store', signal }, token());
 }
 
 export async function searchPatients(q: string): Promise<Patient[]> {
@@ -770,9 +808,10 @@ export async function downloadOriginal(id:string, filename:string) {
 }
 
 export async function createManualRecord(payload: any) {
+  if (!validObservationDate(payload?.observedAt)) throw new ApiError(400, 'Enter a valid observation date.');
   if (API_MODE === 'api') return http<any>('/records/manual', { method:'POST', body:JSON.stringify(payload) }, token());
   return mutate(db => {
-    const rec:any = { id:uid('r'), ...payload, date:payload.observedAt||new Date().toISOString(), status:'accessible', confidence:100 };
+    const rec:any = { id:uid('r'), ...payload, date:payload.observedAt, status:'accessible', confidence:100 };
     db.records.push(rec); return { record:rec, status:'accessible', lifecycle:'accessible' };
   });
 }
@@ -782,6 +821,14 @@ export async function reviewRecord(id: string, values: any[], note = '', observe
   return mutate(db => { const r:any = db.records.find(x=>x.id===id); if(r){r.status='normal';r.confidence=100;r.reviewed=true;} return r; });
 }
 
+export async function withdrawnLabDrafts(): Promise<Pick<MedicalRecord,'id'|'title'|'patientId'>[]> {
+  if (API_MODE !== 'api') return [];
+  return (await http<{items:Pick<MedicalRecord,'id'|'title'|'patientId'>[]}>('/records/withdrawn-drafts',{cache:'no-store'},token())).items;
+}
+export async function setLabDraftWithdrawal(id:string, restore:boolean) {
+  if (API_MODE !== 'api') throw new ApiError(503, 'Laboratory draft management requires the OneMed server.');
+  return http('/records/'+encodeURIComponent(id)+(restore?'/restore-draft':'/withdraw-draft'),{method:'POST',body:'{}',cache:'no-store'},token());
+}
 export async function pendingRecords(): Promise<MedicalRecord[]> {
   if (API_MODE === 'api') {
     const r = await http<{items:any[]}>('/records/pending', {}, token());
@@ -975,10 +1022,6 @@ export async function updateMyProfile(patch: { nameEn?: string; nameAr?: string;
   if (API_MODE === 'api') return http<any>('/users/me', { method:'PATCH', body:JSON.stringify(patch) }, token());
   return mutate(db => { const u=db.users.find(x=>x.uid===getSession()?.user.uid); if(u) Object.assign(u,patch,patch.nameEn ? {name:patch.nameEn} : {}); return u; });
 }
-export async function updateEmergencyContact(contact: any) {
-  if (API_MODE === 'api') return http<any>('/patients/me', { method:'PATCH', body:JSON.stringify({ emergencyContacts:[contact] }) }, token());
-  return mutate(db => { const p:any=db.patients.find(x=>x.id===getSession()?.user.uid); if(p) p.emergencyContact=contact; return p; });
-}
 /** Admin edit of an existing user account (REST PATCH / demo fixture). */
 export async function updateUserAdmin(id: string, patch: any) {
   if (API_MODE === 'api') return http<any>(`/users/${id}`, { method:'PATCH', body:JSON.stringify(patch) }, token());
@@ -1088,3 +1131,20 @@ export async function downloadReport(type: string, opts: { patientId?:string; fo
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download=`onemed-${type}.${format}`; a.click(); URL.revokeObjectURL(url);
 }
 export function routeForRole(role: Role) { return roleHome(role); }
+
+export interface AuthenticatorStatus {
+  mode: 'legacy' | 'optional' | 'disabled';
+  revision: string | null;
+  enrolled: boolean;
+  canEnroll: boolean;
+  passkeyEnabled: boolean;
+  recommendPin: boolean;
+}
+export function authenticatorSettings<T>(suffix = '', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const token = getSession()?.token;
+  if (!token) return Promise.reject(new ApiError(401, 'Please sign in again.'));
+  return http<T>('/auth/authenticator' + suffix, {
+    cache: 'no-store', signal, method: body === undefined ? 'GET' : 'POST',
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }, token);
+}

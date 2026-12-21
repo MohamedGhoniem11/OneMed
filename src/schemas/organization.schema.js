@@ -5,6 +5,7 @@ export const ORGANIZATION_FLAGS = Object.freeze(["manageStaff", "inviteDoctors",
 export const ORGANIZATION_LIMITS = Object.freeze(["maxStaff", "maxDoctors", "maxDepartments"]);
 const profile = {
   name: { type: "string", required: true, max: 120 },
+  nameEn: { type: "string", max: 120 }, nameAr: { type: "string", max: 120 },
   city: { type: "string", required: true, max: 60 },
   address: { type: "string", required: true, max: 200 },
   licenseNumber: { type: "string", max: 48 },
@@ -30,9 +31,12 @@ export function onlyFields(body, allowed) {
 export function organizationProfile(body, { type, patch = false }) {
   const fields = type === "pharmacy" ? { ...profile, ...pharmacyFields } : profile;
   onlyFields(body, Object.keys(fields));
-  if (Object.values(body).some(value => value === null)) invalid("Profile values cannot be null");
-  if (Object.hasOwn(body, "location")) onlyFields(body.location, ["lat", "lng"]);
+  const clearLocation = patch && type === "pharmacy" && body.location === null;
+  if (Object.entries(body).some(([key, value]) => value === null && !(clearLocation && key === "location"))) invalid("Profile values cannot be null");
+  if (Object.hasOwn(body, "location") && !clearLocation) onlyFields(body.location, ["lat", "lng"]);
   const cleaned = validate({ fields }, body, { partial: patch });
+  if (clearLocation) cleaned.location = null;
+  for (const key of ["nameEn", "nameAr"]) if (cleaned[key] && (!/\p{L}/u.test(cleaned[key]) || /\p{C}/u.test(cleaned[key]))) invalid("Invalid facility name");
   if (patch && !Object.keys(cleaned).length) invalid("Nothing to update");
   if (patch && ["name", "city", "address"].some(key => cleaned[key] === "")) invalid("Name, city and address cannot be empty");
   return cleaned;

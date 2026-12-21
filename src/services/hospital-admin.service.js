@@ -12,6 +12,7 @@ const nonempty = (row, field) => typeof row[field] === "string" && row[field].tr
 export function visibleHospital(row) {
   const fields = ["name", "nameAr", "city", "address", "phone", "email", "website"];
   const visible = Object.fromEntries(fields.map((field) => [field, nonempty(row, field)]));
+  visible.name = nonempty(row, "nameEn") ?? visible.name;
   if (Object.hasOwn(row, "contactPhone")) visible.phone = nonempty(row, "contactPhone");
   if (Object.hasOwn(row, "contactEmail")) visible.email = nonempty(row, "contactEmail");
   return { id: row.id, ...visible, permissionFlags: row.permissionFlags ?? {}, limits: row.limits ?? {} };
@@ -23,7 +24,8 @@ export async function editHospital(context, patch) {
     ...(phone !== undefined ? { contactPhone: phone } : {}),
     ...(email !== undefined ? { contactEmail: email } : {}),
   };
-  const result = await hospitalMutation(context, {}, () => ({ hospital: { ...ordinary, ...contacts, updatedAt: new Date() } }));
+  const english = ordinary.name === undefined ? {} : { nameEn: ordinary.name };
+  const result = await hospitalMutation(context, {}, () => ({ hospital: { ...ordinary, ...english, ...contacts, updatedAt: new Date() } }));
   return visibleHospital(result.hospital);
 }
 
@@ -111,6 +113,15 @@ export async function departmentChange(context, id, patch, { remove = false } = 
   return remove ? { deleted: true } : visibleDepartment(updated.department);
 }
 
+function canRestoreStaff(hospital, account) {
+  const cutoff = safeDate(account?.sessionInvalidBefore);
+  const reassigned = safeDate(account?.affiliationChangedAt);
+  return managerFor(hospital, account) && account.status === "inactive" && account.hospitalDeactivatedBy === hospital.id
+    && account.sessionRevocationPending === false && !!cutoff && (!account.affiliationChangedAt || (reassigned && reassigned <= cutoff))
+    && (!account.affiliation?.institutionId || account.affiliation.institutionId === hospital.id)
+    && !account.credentialUpdatePending && account.disabled !== true;
+}
+
 export async function staff(context, query) {
   const [members, pending] = await Promise.all([
     scopedRows("users", "institutionId", context.hospitalId), pendingHospitalInvites(context.hospitalId),
@@ -118,7 +129,9 @@ export async function staff(context, query) {
   const rows = members.filter((row) => managerFor(context.institution, row))
     .map((row) => ({
       id: row.id, name: nonempty(row, "name"), email: nonempty(row, "email"),
+      ...(context.institution.permissionFlags?.manageStaff === true && canRestoreStaff(context.institution, row) ? { canReactivate: true } : {}),
       status: row.status === "active" ? "active" : "inactive", lastActiveAt: safeDate(row.lastLoginAt),
+      ...(row.workTitle && { workTitle: row.workTitle }),
     })).filter((row) => !query.status || row.status === query.status).sort(byId);
   const page = projectPage(rows, query, (row) => row.id, context.hospitalId + ":staff");
   return {
@@ -148,4 +161,24 @@ export async function deactivateStaff(context, uid) {
     return { user: inactiveAccount(hospitalId, new Date()) };
   }, { flag: "manageStaff" });
   return finishRevocation(hospitalId, uid);
+}
+
+export async function reactivateStaff(context, uid) {
+  const { hospitalId } = context;
+  if (uid === context.membership.id) throw httpError(409, "You cannot change your own hospital access");
+  const [members, reservations] = await Promise.all([
+    scopedRows("users", "institutionId", hospitalId), pendingHospitalInvites(hospitalId),
+  ]);
+  // Count the same active non-clinician seats and outstanding offers as registration.
+  // The hospital revision guards this count and all grant/capacity changes at commit.
+  const occupied = members.filter((row) => row.role !== "doctor" && (row.status === "active" || row.status == null)).length
+    + reservations.filter((row) => row.role !== "doctor").length;
+  await hospitalMutation(context, { user: ["users", uid] }, ({ hospital, user }) => {
+    requireAvailable(managerFor(hospital, user), "Staff account not found");
+    if (!canRestoreStaff(hospital, user)) throw httpError(409, "This hospital cannot restore the account");
+    requireCapacity(hospital, "maxStaff", occupied);
+    // Preserve the prior cutoff and identity factors; only a new sign-in is eligible.
+    return { user: { status: "active", hospitalDeactivatedBy: null, passwordResetId: null, updatedAt: new Date() } };
+  }, { flag: "manageStaff" });
+  return { status: "active" };
 }

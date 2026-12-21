@@ -60,7 +60,13 @@ describe("M1 auth + RBAC + audit", () => {
       emergencyContact: { name: "Clinic Desk", phone: "01000000002", relationship: "work" },
     });
     const doctorVerify = await activate(doctorReg, doctorReg.devCode);
-    expect(doctorVerify.body.next).toBe("login_mfa");
+    expect(doctorVerify.body).toMatchObject({ next: "login", mfaRequired: false });
+    const newDoctor = await login("doctor-flow@example.com");
+    expect(newDoctor.body.accessToken).toBeTruthy();
+    const choices = await api.get("/api/auth/authenticator").set(bearer(newDoctor.body.accessToken)).expect(200);
+    expect(choices.body).toMatchObject({ enrolled: false, recommendPin: true });
+    // This synthetic account now represents a pre-policy clinician to verify legacy protection.
+    await getStore().update("users", doctorVerify.body.user.uid, { legacyMfaOptOut: false });
 
     const login1 = await login("doctor-flow@example.com");
     expect(login1.body.mfaSetupRequired).toBe(true);
@@ -145,11 +151,10 @@ describe("M1 auth + RBAC + audit", () => {
   });
 
   it.each(["access", "refresh"])("invalidates a password-only staff session under the enabled policy (%s)", async (operation) => {
-    const session = await createSession({
-      id: "local-staff-" + operation,
-      role: "lab_staff",
-      email: "local-staff-" + operation + "@example.com",
-    });
+    const account = { id: "local-staff-" + operation, role: "lab_staff", status: "active",
+      email: "local-staff-" + operation + "@example.com" };
+    await getStore().set("users", account.id, account);
+    const session = await createSession(account);
     if (operation === "access") {
       await api.get("/api/users/me").set(bearer(session.accessToken)).expect(401);
     } else {
@@ -206,7 +211,7 @@ describe("M1 auth + RBAC + audit", () => {
     expect(response.body.message).toBe("Invalid JSON body");
   });
 
-  it("requires MFA setup for staff created by an admin", async () => {
+  it("recommends a PIN after staff contact verification", async () => {
     const admin = { id: "admin-setup", role: "admin", email: "admin-setup@example.com", status: "active" };
     await getStore().set("users", admin.id, admin);
     const adminSession = await createSession(admin, { mfa: true });
@@ -230,10 +235,12 @@ describe("M1 auth + RBAC + audit", () => {
       .post("/api/auth/staff/verify-otp")
       .send({ challengeId: created.body.challengeId, code: created.body.devCode })
       .expect(200);
-    expect(verified.body.next).toBe("login_mfa");
+    expect(verified.body).toMatchObject({ next: "login", mfaRequired: false });
 
     const loginRes = await login("labtech-one@example.com", "staffpass123");
-    expect(loginRes.body.mfaSetupRequired).toBe(true);
+    expect(loginRes.body.accessToken).toBeTruthy();
+    expect((await api.get("/api/auth/authenticator").set(bearer(loginRes.body.accessToken)).expect(200)).body)
+      .toMatchObject({ enrolled: false, recommendPin: true });
   });
 
   it("rejects duplicate email and self-registered staff roles", async () => {

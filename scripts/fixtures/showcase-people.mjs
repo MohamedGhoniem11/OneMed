@@ -4,7 +4,7 @@
  * Contacts use the reserved .example namespace. No phone, street number, map
  * pin, government ID or real-world license is borrowed for this scenario.
  */
-export const GENERATION = "onemed.showcase.v3";
+export { SHOWCASE_GENERATION as GENERATION } from "./showcase-version.mjs";
 export const DOMAIN = "onemed.example";
 // Stable IDs keep grants, visits, orders and chats attached to the same people.
 export const ref = (slug) => "sc2_" + slug;
@@ -18,13 +18,13 @@ export const PLACES = {
 
 const institutions = [
   // id, type, name EN, name AR, synthetic location, city, status
-  [PLACES.harbor, "hospital", "Paper Sail Community Hospital", "مستشفى الشراع الورقي المجتمعي", "Sail Quarter / حي الشراع التدريبي", "Alexandria", "active"],
-  [PLACES.garden, "hospital", "Mosaic Garden Hospital", "مستشفى حديقة الفسيفساء", "Mosaic Quarter / حي الفسيفساء التدريبي", "Giza", "active"],
-  [PLACES.lab, "lab", "Lantern Window Laboratory", "معمل نافذة الفانوس", "Lantern Court / ساحة الفانوس التدريبية", "Alexandria", "active"],
-  [PLACES.pending, "lab", "Lotus Sketch Laboratory", "معمل رسمة اللوتس", "Mosaic Quarter / حي الفسيفساء التدريبي", "Giza", "pending"],
-  [PLACES.quay, "pharmacy", "Paper Quay Pharmacy", "صيدلية المرسى الورقي", "Sail Quarter / حي الشراع التدريبي", "Alexandria", "active", "24/7"],
-  [PLACES.seedling, "pharmacy", "Seedling Court Pharmacy", "صيدلية ساحة الشتلة", "Lantern Court / ساحة الفانوس التدريبية", "Alexandria", "active", "08:00 - 21:00"],
-  [PLACES.bridge, "pharmacy", "Mosaic Bridge Pharmacy", "صيدلية جسر الفسيفساء", "Mosaic Quarter / حي الفسيفساء التدريبي", "Giza", "active", "09:00 - 23:00"],
+  [PLACES.harbor, "hospital", "OneMed Sporting Hospital", "مستشفى ون ميد سبورتنج", "Sporting / سبورتنج", "Alexandria", "active"],
+  [PLACES.garden, "hospital", "OneMed Pyramids Hospital", "مستشفى ون ميد الهرم", "Al Haram / الهرم", "Giza", "active"],
+  [PLACES.lab, "lab", "OneMed Sidi Gaber Lab", "معمل ون ميد سيدي جابر", "Sidi Gaber / سيدي جابر", "Alexandria", "active"],
+  [PLACES.pending, "lab", "OneMed Dokki Lab", "معمل ون ميد الدقي", "Dokki / الدقي", "Giza", "pending"],
+  [PLACES.quay, "pharmacy", "OneMed Sporting Pharmacy", "صيدلية ون ميد سبورتنج", "Sporting / سبورتنج", "Alexandria", "active", "24/7"],
+  [PLACES.seedling, "pharmacy", "OneMed Sidi Gaber Pharmacy", "صيدلية ون ميد سيدي جابر", "Sidi Gaber / سيدي جابر", "Alexandria", "active", "08:00 - 21:00"],
+  [PLACES.bridge, "pharmacy", "OneMed Al Haram Pharmacy", "صيدلية ون ميد الهرم", "Al Haram / الهرم", "Giza", "active", "09:00 - 23:00"],
 ];
 
 // slug, English / Arabic display names, sex, DOB, topology. These are
@@ -62,6 +62,19 @@ const staff = [
   ["dina", "Dina Kamal", "دينا كمال", "hospital_admin", "garden"],
 ];
 
+const workTitles = {
+  farida: dual("Consultant physician", "طبيبة استشارية"),
+  mazen: dual("Laboratory technologist", "أخصائي مختبر"),
+  reem: dual("Pharmacy supervisor", "مشرفة الصيدلية"),
+  hala: dual("Hospital operations manager", "مديرة تشغيل المستشفى"),
+  tarek: dual("Platform operations administrator", "مسؤول تشغيل المنصة"),
+  magda: dual("Family physician", "طبيبة أسرة"),
+  salah: dual("General practitioner", "طبيب عام"),
+  fady: dual("Pharmacist", "صيدلي"),
+  soha: dual("Pharmacist", "صيدلانية"),
+  dina: dual("Hospital roster coordinator", "منسقة شؤون موظفي المستشفى"),
+};
+
 function emailFor(englishName) {
   const names = englishName.replace(/^Dr\. /, "").toLowerCase().split(" ");
   return names[0] + "." + names.at(-1) + "@" + DOMAIN;
@@ -72,12 +85,12 @@ export const PATIENTS = patients.map(([slug, en, ar, gender, dateOfBirth, site])
   email: emailFor(en), site, gender, dateOfBirth,
 }));
 export const STAFF = staff.map(([slug, en, ar, role, site]) => ({
-  uid: ref(slug), slug, name: en, nameEn: en, nameAr: ar, role, email: emailFor(en),
+  uid: ref(slug), slug, name: en, nameEn: en, nameAr: ar, role, email: emailFor(en), workTitle: workTitles[slug],
   ...(site ? { institutionId: PLACES[site] } : {}),
   ...(["hospital_admin", "pharmacy", "lab_staff"].includes(role) ? { organizationAdmin: true } : {}),
 }));
 export const PLACED_ORGS = institutions.map(([id, kind, en, ar, address, city, state, hours], n) => ({
-  id, name: dual(en, ar), city, address, organizationType: kind, organizationStatus: state,
+  id, name: en, nameEn: en, nameAr: ar, city, address, organizationType: kind, organizationStatus: state,
   type: kind === "lab" ? "laboratory" : kind, active: state === "active", verified: state === "active",
   licenseNumber: "FIXTURE-" + kind.toUpperCase() + "-" + String(n + 1).padStart(2, "0"),
   contactEmail: id.slice(4).replaceAll("_", ".") + "@" + DOMAIN,

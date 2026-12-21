@@ -1,6 +1,10 @@
 {
   "indexes": [
     {
+      "collectionGroup": "recordClarifications", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "recordId", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }]
+    },
+    {
       "collectionGroup": "institutions", "queryScope": "COLLECTION",
       "fields": [{ "fieldPath": "active", "order": "ASCENDING" }, { "fieldPath": "verified", "order": "ASCENDING" }]
     },
@@ -427,5 +431,8 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    { "collectionGroup": "staffRegistrationRequests", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "staffRegistrationReceipts", "fieldPath": "expiresAt", "ttl": true, "indexes": [] }
+  ]
 }

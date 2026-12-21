@@ -2,6 +2,7 @@ import { useCallback, useId, useState, type FormEvent } from 'react';
 import { AdminDialog, AdminProblem } from '../shared';
 import { Empty, Field, Skeleton } from '../../../components/ui';
 import { organizationChoices, organizationRole, type Account } from './api';
+import { useFacilityCopy } from '../../public-ui/facility-copy';
 import { useOpsCopy } from './copy';
 import { useOpsCursor, useOpsRead } from './useOpsRead';
 
@@ -18,6 +19,7 @@ export function AccountDetails({ account, viewer, confirmedPeerAdmins, onClose, 
   account: Account; viewer: string; confirmedPeerAdmins: boolean; onClose: () => void;
   onChoose: (command: AccountCommand) => void; onAssign: () => void;
 }) {
+  const c=useFacilityCopy();
   const { text: w, roleName, statusName, instant } = useOpsCopy();
   const gate = statusGate(account, viewer, confirmedPeerAdmins);
   const statusCommand = account.status === 'active' ? 'deactivate' : account.status === 'inactive' ? 'reactivate' : null;
@@ -28,6 +30,7 @@ export function AccountDetails({ account, viewer, confirmedPeerAdmins, onClose, 
       <dl className="platform-ops-fields">
         <div><dt>{w.email}</dt><dd><bdi>{account.email || w.missing}</bdi></dd></div>
         <div><dt>{w.role}</dt><dd>{roleName(account.role)}</dd></div>
+        {account.workTitle && <div><dt>{c.reviewTitle}</dt><dd dir="auto">{account.workTitle}</dd></div>}
         <div><dt>{w.status}</dt><dd>{statusName(account.status)}</dd></div>
         <div><dt>{w.created}</dt><dd><bdi>{instant(account.createdAt)}</bdi></dd></div>
         <div><dt>{w.lastActive}</dt><dd><bdi>{instant(account.lastLoginAt)}</bdi></dd></div>

@@ -39,6 +39,7 @@ describe('platform organization UI', () => {
         if (!pending && failNonPending) throw new Error('fixture failed directory only');
         return { organizations: !pending || organization.status === 'pending' ? [organization] : [], nextCursor: null };
       }
+      if (path === apiPath + '/search') return { organizations: [organization], nextCursor: null };
       if (path.endsWith('/status')) {
         organization = { ...organization, status: options.body?.status as Organization['status'] };
         return { organization };
@@ -49,7 +50,7 @@ describe('platform organization UI', () => {
         return { organization };
       }
       if (path === '/admin/accounts/search') return {
-        accounts: [
+        users: [
           { id: 'eligible', role: 'pharmacy', status: 'active', name: 'Available Account', email: 'available@example.com' },
           { id: 'affiliated', role: 'pharmacy', status: 'active', institutionId: 'fixture-other', name: 'Affiliated Account' },
           { id: 'wrong-role', role: 'patient', status: 'active', name: 'Wrong Role' },
@@ -95,6 +96,9 @@ describe('platform organization UI', () => {
     failNonPending = true;
     await show();
     expect(host.querySelector('[aria-labelledby=orgs-directory] [role=alert]')?.textContent).toContain('Could not load');
+    await press('Pending approvals');
+    expect(host.querySelector('[aria-labelledby=orgs-directory]')).toBeNull();
+    expect(host.querySelectorAll('.orgs-record')).toHaveLength(1);
     await press('Approve Fixture Pharmacy');
     expect(dialog().textContent).toContain('Optional permissions will not be enabled automatically');
     expect(mock.send.mock.calls.some(([path]) => path.endsWith('/status'))).toBe(false);
@@ -103,7 +107,25 @@ describe('platform organization UI', () => {
       method: 'PATCH', body: { expectedStatus: 'pending', status: 'active' },
     });
     expect(host.querySelector('[aria-labelledby=orgs-pending]')?.textContent).toContain('No organizations are waiting');
+    await press('Organization directory');
     expect(host.querySelector('[aria-labelledby=orgs-directory] [role=alert]')).not.toBeNull();
+  });
+
+  it('searches in a private POST body and clears the term on request', async () => {
+    await show();
+    const input = host.querySelector<HTMLInputElement>('input[type=search]')!;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      set.call(input, '  المعمل  ');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(mock.send).toHaveBeenCalledWith(apiPath + '/search', expect.objectContaining({
+      method: 'POST', body: { type: 'pharmacy', status: undefined, q: 'المعمل', startAfter: undefined, limit: 20 },
+    }));
+    await press('Clear search');
+    expect(input.value).toBe('');
+    expect(mock.send).toHaveBeenLastCalledWith(apiPath + '?type=pharmacy&limit=20', expect.anything());
   });
 
   it('edits only allowed changed pharmacy permissions and deliberately clears the configured limit', async () => {
@@ -148,6 +170,28 @@ describe('platform organization UI', () => {
       },
     });
     expect(mock.send.mock.calls.every(([path]) => !path.includes('available@example.com'))).toBe(true);
+  });
+
+  it('clears an outdated pharmacy map pin only when both coordinates are removed', async () => {
+    organization = { ...base, status: 'active', profile: { ...base.profile, location: { lat: 30, lng: 31 } } };
+    const path = apiPath + '/pharmacy/' + base.id;
+    const previous = mock.send.getMockImplementation()!;
+    mock.send.mockImplementation(async (url, options) => {
+      if (url === path && options?.method === 'PATCH') {
+        organization = { ...organization, profile: { ...organization.profile, location: null } };
+        return { organization };
+      }
+      return previous(url, options);
+    });
+    await show();
+    await press('Edit Fixture Pharmacy');
+    await enter('Business latitude', '');
+    await press('Save profile', dialog());
+    expect(dialog().querySelector('[role=alert]')?.textContent).toContain('together');
+    expect(mock.send.mock.calls.some(([url, opt]) => url === path && opt?.method === 'PATCH')).toBe(false);
+    await enter('Business longitude', '');
+    await press('Save profile', dialog());
+    expect(mock.send).toHaveBeenCalledWith(path, { method: 'PATCH', body: { location: null } });
   });
 
   it('shows suspension consequences and allows cancelling without a request', async () => {

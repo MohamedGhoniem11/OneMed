@@ -145,6 +145,25 @@ describe('Hospital operations pages', () => {
     expect(api).toHaveBeenCalledWith('/hospital-admin/staff/fixture-other/deactivate', { method:'POST', body:{} });
   });
 
+  it('confirms restoring only eligible hospital-offboarded staff; a central hold has no action', async () => {
+    const returned = { ...staff[1], status: 'inactive', canReactivate: true };
+    const held = { ...staff[1], id: 'fixture-held', name: 'Held manager', status: 'inactive' };
+    api.mockImplementation(async (path, options) => {
+      if (path.endsWith('/reactivate')) { returned.status = 'active'; returned.canReactivate = false; return { status: 'active' }; }
+      if (path.includes('/staff') && !options?.method) return { staff: [staff[0], held, returned], pendingInvites: [], nextCursor: null };
+      return defaultRead(path);
+    });
+    await render(<HospitalStaffPage/>);
+    expect(host.querySelectorAll('li button')).toHaveLength(1);
+    await click('Reactivate access');
+    expect(activeDialog().textContent).toContain('Previous sessions will not be restored');
+    expect(api.mock.calls.some(([path]) => path.endsWith('/reactivate'))).toBe(false);
+    await click('Reactivate access', activeDialog());
+    expect(api).toHaveBeenCalledWith('/hospital-admin/staff/fixture-other/reactivate', { method: 'POST', body: {} });
+    expect(host.textContent).toContain('Staff access reactivated.');
+    expect(btn('Reactivate access')).toBeUndefined();
+  });
+
   it('filters and pages only the own hospital redacted audit DTO', async () => {
     api.mockImplementation(async path => {
       if (!path.includes('action=hospital_department_created')) return defaultRead(path);

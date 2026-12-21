@@ -4,6 +4,7 @@ import { httpError } from "../utils/http-error.js";
 import { authorizedPatientGroups } from "../middleware/consent.js";
 import { allowedPatientsFor } from "./consent.service.js";
 import { auditRequest } from "./audit.service.js";
+import { preserveRecordedAllergies } from "./patient-allergies.js";
 
 const COLLECTION = "patients";
 const PRESCRIPTIONS = "prescriptions";
@@ -14,8 +15,13 @@ export async function getPatient(id) {
   const user = await getStore().get("users", id);
   return {
     ...patient,
-    name: patient.name || user?.name || id,
-    emergencyContact: patient.emergencyContact || patient.emergencyContacts?.[0] || user?.emergencyContact || null,
+    name: user?.nameEn || user?.nameAr || patient.name || user?.name || id,
+    ...(user?.nameEn && { nameEn: user.nameEn }),
+    ...(user?.nameAr && { nameAr: user.nameAr }),
+    // The array is authoritative, including an explicit empty list. Fall back
+    // to older single-contact rows only when the array was never created.
+    emergencyContact: Array.isArray(patient.emergencyContacts) ? patient.emergencyContacts[0] || null
+      : patient.emergencyContact || user?.emergencyContact || null,
   };
 }
 
@@ -34,9 +40,11 @@ export async function searchPatients(req, query, limit = 20) {
   return patients.flatMap((patient, index) => {
     if (!patient) return [];
     const { id, nationalId, phone, dateOfBirth, gender, city, bloodGroup, allergies, chronicDiseases } = patient;
-    const name = patient.name || users[index]?.name || null;
+    const user = users[index];
+    const name = user?.nameEn || user?.nameAr || patient.name || user?.name || null;
     const limited = lab || !direct.has(id);
-    const matchFields = limited ? [name] : [name, nationalId, phone];
+    const spellings = [name, user?.nameEn, user?.nameAr];
+    const matchFields = limited ? spellings : [...spellings, nationalId, phone];
     if (needle && !matchFields.some((value) => String(value || "").toLowerCase().includes(needle))) return [];
     return [limited
       ? { id, name }
@@ -107,7 +115,11 @@ export async function listPatientPrescriptions(patientId, { limit, startAfter } 
 }
 
 export async function updatePatientProfile(patientId, data) {
-  const existing = await getStore().get(COLLECTION, patientId);
-  if (!existing) throw httpError(404, "Patient not found");
-  return getStore().update(COLLECTION, patientId, { ...data, updatedAt: new Date() });
+  const [patient] = await getStore().patchTogether([[COLLECTION, patientId]], (existing) => {
+    if (!existing) throw httpError(404, "Patient not found");
+    return [{ ...data, ...(Object.hasOwn(data, "allergies") && {
+      allergies: preserveRecordedAllergies(existing.allergies, data.allergies),
+    }), updatedAt: new Date() }];
+  });
+  return patient;
 }

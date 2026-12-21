@@ -61,19 +61,21 @@ describe("API foundations (local mode, post-M1)", () => {
       emergencyContact: { name: "Clinic", phone: "01000000008", relationship: "work" },
     });
     const doctorVerify = await activate(doctorReg, doctorReg.devCode);
-    expect(doctorVerify.body.next).toBe("login_mfa");
+    expect(doctorVerify.body).toMatchObject({ next: "login", mfaRequired: false });
 
     const login1 = await login("foundations-doctor@example.com");
     const setup = await request(app)
-      .post("/api/auth/mfa/setup")
-      .send({ setupToken: login1.body.setupToken })
+      .post("/api/auth/authenticator/setup")
+      .set(bearer(login1.body.accessToken))
+      .send({ currentPassword: PASSWORD })
       .expect(200);
     const { generate } = await import("otplib");
     const code = await generate({ secret: setup.body.secret });
 
     await request(app)
-      .post("/api/auth/mfa/enable")
-      .send({ setupToken: login1.body.setupToken, code })
+      .post("/api/auth/authenticator/enable")
+      .set(bearer(login1.body.accessToken))
+      .send({ code })
       .expect(200);
 
     const login2 = await login("foundations-doctor@example.com");

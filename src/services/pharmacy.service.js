@@ -76,7 +76,7 @@ function directoryView(row, now) {
 export function pharmacyProfileView(row) {
   return {
     ...directoryView(row, new Date()),
-    phone: text(row.phone),
+    phone: text(row.phone ?? row.contactPhone),
     location: validLocation(row.location) ? { lat: row.location.lat, lng: row.location.lng } : null,
   };
 }
@@ -144,7 +144,9 @@ export async function updateProfile(user, body) {
     if (name !== undefined && name !== text(row.name)) {
       throw httpError(409, "Renaming an approved pharmacy requires verification review");
     }
-    return [Object.keys(patch).length ? { ...patch, updatedAt: new Date() } : null, null];
+    return [Object.keys(patch).length ? {
+      ...patch, ...(patch.phone !== undefined && Object.hasOwn(row, "contactPhone") ? { contactPhone: patch.phone } : {}), updatedAt: new Date(),
+    } : null, null];
   });
   return pharmacyProfileView(updated);
 }

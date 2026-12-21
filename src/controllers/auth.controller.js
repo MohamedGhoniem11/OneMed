@@ -23,6 +23,7 @@ function sendSession(res, payload) {
 export async function register(req, res, next) {
   try {
     const data = validate(registerSchema, req.body);
+    if (data.role === "patient" && !data.emergencyContact) throw httpError(400, "Patient emergency contact is required");
     // Omitted means not recorded. Do not persist an empty string as a clinical value.
     if (data.patient?.bloodGroup === "") throw httpError(400, "Omit the blood group if it is not recorded.");
     res.status(201).json(await service.register(data));

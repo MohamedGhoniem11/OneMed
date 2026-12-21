@@ -7,6 +7,9 @@ import { appendAudit } from "./audit.service.js";
 import { effectiveOrganizationStatus, loadOrganization, organizationType } from "./organization-policy.service.js";
 import { revokeUserSessions } from "./session.service.js";
 import { httpError } from "../utils/http-error.js";
+import { validate } from "../utils/schema.js";
+import { bilingualNameSchema } from "../schemas/user.schema.js";
+import { activationMatches, makeActivationVerifier, staffTitle } from "./staff-onboarding.service.js";
 
 const INVITES = "accountInvites";
 const RESETS = "accountPasswordResets";
@@ -25,6 +28,7 @@ const newLink = (hours) => ({
 
 export const accountSummary = (row) => row ? ({
   id: row.id, name: row.name ?? "", email: row.email ?? "", role: row.role,
+  ...(row.workTitle && { workTitle: row.workTitle }),
   status: row.status ?? "active", institutionId: row.institutionId ?? null,
   organizationAdmin: row.organizationAdmin === true,
   createdAt: row.createdAt ?? null, lastLoginAt: row.lastLoginAt ?? null,
@@ -139,21 +143,35 @@ function activeClaim(row) {
   return row?.state === "claimed" && instant(row.claimedUntil) > Date.now();
 }
 
-export async function issueStaffInvite({ actor, organizationId, role, name, email, doctorProfile }) {
+export async function issueStaffInvite({ actor, organizationId, role, name, nameEn, nameAr, email, doctorProfile, workTitle, temporaryPassword }, approval = null) {
   if (!validId(organizationId) || !roles.has(role) || !actor?.uid) throw httpError(400, "Select a valid organization and role");
   const recipientEmail = emailField(email);
-  const displayName = textField(name, "Name", 100);
+  const bilingual = nameEn !== undefined || nameAr !== undefined ? validate(bilingualNameSchema, { nameEn, nameAr }) : {};
+  const displayName = bilingual.nameEn ?? textField(name, "Name", 100);
   const profile = role === "doctor" ? doctorFields(doctorProfile) : null;
   const store = getStore();
   const refs = [["users", actor.uid], [inviteCollection(role), organizationId]];
-  const [issuer, organization] = await Promise.all([
+  const [issuer, existingOrg] = await Promise.all([
     store.get("users", actor.uid), store.get(inviteCollection(role), organizationId),
   ]);
-  if (!issuerAllowed(issuer, role, organizationId) || !institutionAccepts(organization, role, { allowPending: issuer?.role === "admin" })) {
+  const bootstrap = approval?.bootstrap;
+  if ((bootstrap || temporaryPassword !== undefined) && issuer?.role !== "admin") throw httpError(403, "Platform administrator required");
+  if (bootstrap && existingOrg) throw httpError(409, "Facility already exists");
+  const createdAt = new Date();
+  const proposed = bootstrap ? {
+    ...bootstrap.profile, id: organizationId, organizationType: bootstrap.type, organizationStatus: "pending",
+    active: false, verified: false, permissionFlags: {}, limits: {}, createdAt, updatedAt: createdAt,
+    ...(bootstrap.type === "pharmacy" ? { status: "pending", institutionId: organizationId } : { type: bootstrap.type === "lab" ? "laboratory" : "hospital" }),
+    firstContactPending: true, firstContactRequestId: bootstrap.requestId,
+  } : null;
+  const organization = existingOrg || proposed;
+  if (!issuerAllowed(issuer, role, organizationId) || !institutionAccepts(organization, role, { allowPending: (!approval || !!bootstrap) && issuer?.role === "admin" })) {
     throw httpError(403, "Invitations require a matching organization and authorized administrator");
   }
   if (await getIdp().getUserByEmail(recipientEmail)) throw httpError(409, "An account already uses that email");
-  const { token, expiresAt } = newLink(72);
+  const title = staffTitle(workTitle);
+  const verifier = await makeActivationVerifier(temporaryPassword);
+  const { token, expiresAt } = newLink(verifier ? 24 : 72);
   const key = digestFor(token);
   const inviteId = crypto.randomUUID();
   // A new link supersedes any previous invitation for the same recipient in this tenant.
@@ -162,40 +180,60 @@ export async function issueStaffInvite({ actor, organizationId, role, name, emai
   const replacedRef = currentPointer?.inviteKey ? [INVITES, currentPointer.inviteKey] : null;
   const departmentRef = deptRef(profile);
   await assertSeat(store, organization, organizationId, role, currentPointer?.inviteId);
+  const licenseLock = bootstrap && ["onboardingFacilityLicenses", digestFor(bootstrap.type + "\n" + bootstrap.profile.licenseNumber.toLowerCase())];
+  if (bootstrap) {
+    const matches = await store.query(inviteCollection(role), { where: [{ field: "licenseNumber", op: "==", value: bootstrap.profile.licenseNumber }], limit: 20 });
+    if (matches.items.some(item => organizationType(item, inviteCollection(role)) === bootstrap.type)) throw httpError(409, "This facility license exists. Verify and match the existing facility instead.");
+  }
   await store.patchTogether([
     ...refs, [INVITES, key], ["accountInvitePointers", pointer],
-    ...(departmentRef ? [departmentRef] : []), ...(replacedRef ? [replacedRef] : []),
+    ...(departmentRef ? [departmentRef] : []), ...(replacedRef ? [replacedRef] : []), ...(approval?.ref ? [approval.ref] : []), ...(licenseLock ? [licenseLock] : []),
   ], (currentIssuer, currentOrg, prior, pointerRow, ...extra) => {
+    if (bootstrap && (extra.pop() || currentOrg)) throw httpError(409, "A pending facility already uses this license");
     if (revisionOf(organization) !== revisionOf(currentOrg) || pointerRow?.inviteId !== currentPointer?.inviteId) {
       throw httpError(409, "The organization changed. Reload and try again.");
     }
+    const decision = approval?.ref ? approval.decision(extra.pop(), currentIssuer) : null;
     assertDepartment(extra[0], departmentRef, organizationId);
     if (!issuerAllowed(currentIssuer, role, organizationId) ||
-        !institutionAccepts(currentOrg, role, { allowPending: currentIssuer?.role === "admin" })) {
+        !institutionAccepts(currentOrg || proposed, role, { allowPending: (!approval || !!bootstrap) && currentIssuer?.role === "admin" })) {
       throw httpError(403, "Invitations require a matching organization and authorized administrator");
     }
     assertInvitePermission(currentOrg, currentIssuer, role);
     if (prior) throw httpError(409, "Create a fresh invitation");
     const replaced = extra[departmentRef ? 1 : 0];
     if (activeClaim(replaced)) throw httpError(409, "This invitation is currently being accepted");
-    return [null, { adminRevision: revisionOf(currentOrg) + 1 }, {
-      inviteId, name: displayName, recipientEmail, role, state: "pending", profile, organizationId,
+    return [null, { ...proposed, adminRevision: revisionOf(currentOrg) + 1 }, {
+      inviteId, name: displayName, ...bilingual, workTitle: title, activationVerifier: verifier, firstContact: !!bootstrap || (currentOrg?.firstContactPending === true && replaced?.firstContact === true), recipientEmail, role, state: "pending", profile, organizationId,
       issuerId: actor.uid, issuerRole: currentIssuer.role, pointer, createdAt: new Date(), expiresAt,
     }, { inviteId, inviteKey: key }, ...(departmentRef ? [null] : []),
-      ...(replacedRef ? [replaced?.state === "pending" ? { state: "superseded", name: null, recipientEmail: null, profile: null } : null] : [])];
+      ...(replacedRef ? [replaced?.state === "pending" ? { state: "superseded", name: null, nameEn: null, nameAr: null, workTitle: null, activationVerifier: null, recipientEmail: null, profile: null } : null] : []),
+      ...(approval?.ref ? [decision] : []), ...(licenseLock ? [{ organizationId }] : [])];
   });
   await appendAudit({ actorId: actor.uid, actorRole: issuer.role, tenantId: organizationId,
-    action: "account_invite_issued", resourceType: "auth", resourceId: inviteId, metadata: { role } })
+    action: approval?.ref ? "staff_registration_approved" : "account_invite_issued", resourceType: "auth", resourceId: inviteId, metadata: { role } })
     .catch(() => console.error("[audit] invite issue failed"));
   return { inviteId, expiresAt: expiresAt.toISOString(), delivery: "manual", acceptPath: "/accept-invite#token=" + token };
 }
 
-export async function acceptStaffInvite({ token, password } = {}) {
+export async function acceptStaffInvite({ token, password, temporaryPassword } = {}) {
   const key = tokenDigest(token);
   const chosenPassword = passwordField(password);
   const store = getStore();
   const row = await store.get(INVITES, key);
   if (!validInvite(row) || !roles.has(row.role) || !row.pointer) throw inviteClosed();
+  const verifier = row.activationVerifier;
+  if (verifier) {
+    if (temporaryPassword === undefined) throw httpError(400, "Temporary password required");
+    if (temporaryPassword === chosenPassword) throw httpError(400, "Choose a different personal password");
+    // Reserve attempts before verifying. Multiple clients cannot replenish this budget.
+    await store.patchTogether([[INVITES, key]], (current) => {
+      if (!validInvite(current) || current.activationVerifier?.hash !== verifier.hash) throw inviteClosed();
+      if ((current.activationVerifier.attempts || 0) >= 5) throw inviteClosed();
+      return [{ activationVerifier: { ...current.activationVerifier, attempts: (current.activationVerifier.attempts || 0) + 1 } }];
+    });
+    if (!await activationMatches(temporaryPassword, verifier)) throw httpError(403, "Temporary password not accepted");
+  }
   const org = [inviteCollection(row.role), row.organizationId];
   const issuer = ["users", row.issuerId];
   const departmentRef = deptRef(row.profile);
@@ -237,11 +275,13 @@ export async function acceptStaffInvite({ token, password } = {}) {
       assertInvitePermission(currentOrg, by, invite.role);
       assertDepartment(extra[0], departmentRef, invite.organizationId);
       if (existingLicense) throw httpError(409, "This license is already assigned");
-      return [{ state: "accepted", acceptedAt: now, name: null, recipientEmail: null, profile: null }, null, { adminRevision: revisionOf(currentOrg) + 1 }, null,
+      return [{ state: "accepted", acceptedAt: now, name: null, nameEn: null, nameAr: null, workTitle: null, activationVerifier: null, recipientEmail: null, profile: null }, null,
+        { adminRevision: revisionOf(currentOrg) + 1, ...(invite.firstContact === true && { firstContactPending: false, firstContactUserId: uid }) }, null,
         ...(departmentRef ? [null] : []), {
-        name: invite.name, email: invite.recipientEmail, phone: "", role: invite.role,
+        name: invite.name, ...(invite.nameEn && invite.nameAr ? { nameEn: invite.nameEn, nameAr: invite.nameAr } : {}),
+        ...(invite.workTitle && { workTitle: invite.workTitle }), email: invite.recipientEmail, phone: "", role: invite.role,
         institutionId: invite.role === "pharmacy" ? currentOrg.institutionId ?? invite.organizationId : invite.organizationId,
-        organizationAdmin: invite.role === "hospital_admin", status: "active", emailVerified: false, mfaEnabled: false,
+        organizationAdmin: invite.role === "hospital_admin" || invite.firstContact === true, status: "active", emailVerified: false, mfaEnabled: false, legacyMfaOptOut: true,
         createdBy: invite.issuerId, createdAt: now, updatedAt: now,
       }, ...(licenseRef ? [{
         ...invite.profile, institutionId: invite.organizationId, active: true, verified: false, createdAt: now, updatedAt: now,

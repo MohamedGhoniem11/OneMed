@@ -3,10 +3,12 @@ import * as c from "../controllers/auth.controller.js";
 import * as pin from "../controllers/login-pin.controller.js";
 import { changeOwnPassword } from "../controllers/password-change.controller.js";
 import * as s from "../controllers/staff.controller.js";
-import { authenticate, requirePermission } from "../middleware/auth.js";
+import { authenticate, requirePermission, requireRole } from "../middleware/auth.js";
 import { authLimiter } from "../middleware/rate-limit.js";
 import { env } from "../config/env.js";
 import { acceptStaffInvite, completePasswordReset } from "../services/admin-accounts.service.js";
+import { changeMfaPolicy, getMfaPolicy } from "../services/mfa-policy.service.js";
+import { completeAuthenticatorSettings, getAuthenticatorStatus, startAuthenticatorSettings } from "../services/mfa.service.js";
 import { notFound } from "../middleware/error.js";
 
 const router = Router();
@@ -34,7 +36,20 @@ router.post("/change-password", authLimiter, authenticate, changeOwnPassword);
 router.get("/pin", authenticate, pin.getPin);
 router.post("/pin", authenticate, authLimiter, pin.setPin);
 router.post("/pin/verify", authLimiter, pin.verifyPin);
-router.post("/mfa/verify", requireAuthChallenges, authLimiter, c.verifyMfa);
+router.post("/mfa/verify", authLimiter, async (req, res, next) => {
+  try {
+    if (!env.mfaEnabled && (await getMfaPolicy()).mode === "disabled") return notFound(req, res);
+    return c.verifyMfa(req, res, next);
+  } catch (error) { next(error); }
+});
+const authenticatorSettings = fn => async (req, res, next) => {
+  try { res.json(await fn(req.userRecord, req.session, req.body ?? {})); }
+  catch (error) { next(error); }
+};
+router.get("/authenticator", authenticate, authenticatorSettings(getAuthenticatorStatus));
+router.post("/authenticator", authLimiter, authenticate, requireRole("admin"), authenticatorSettings(changeMfaPolicy));
+router.post("/authenticator/setup", authLimiter, authenticate, authenticatorSettings(startAuthenticatorSettings));
+router.post("/authenticator/enable", authLimiter, authenticate, authenticatorSettings(completeAuthenticatorSettings));
 router.post("/mfa/setup", requireAuthChallenges, authLimiter, c.setupMfa);
 router.post("/mfa/enable", requireAuthChallenges, authLimiter, c.enableMfa);
 router.post("/refresh", authLimiter, c.refresh);

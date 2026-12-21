@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildShowcase } from "./fixtures/showcase-dataset.mjs";
 import { SHOWCASE_LOGINS } from "./fixtures/showcase-local-logins.mjs";
+import { SHOWCASE_DIRECTORY, SHOWCASE_SEED_RUN_ID } from "./fixtures/showcase-version.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const refused = (detail) => Object.assign(new Error("Showcase seed refused: " + detail), { code: "SHOWCASE_REFUSED" });
@@ -39,7 +40,7 @@ export async function freshTarget(e) {
   const data = path.resolve(e.LOCAL_DATA_DIR);
   const work = path.dirname(data);
   const temp = await fs.realpath(tmpdir());
-  const owned = same(data, path.join(root, "data", "showcase-v3", "data"));
+  const owned = same(data, path.join(root, "data", SHOWCASE_DIRECTORY, "data"));
   const scratch = path.basename(data) === "data" && same(path.dirname(work), temp)
     && /^onemed-showcase-[a-zA-Z0-9]{6}$/.test(path.basename(work));
   if (!owned && !scratch) throw refused("unexpected data directory.");
@@ -88,7 +89,7 @@ async function populate(staging) {
   for (const { id, ...guide } of guides) rows.push(["guidelineChunks", id, guide]);
   const counts = {};
   for (const [collection] of rows) counts[collection] = (counts[collection] || 0) + 1;
-  rows.push(["seedRuns", "showcase_v3", { generation, asOf, counts }]);
+  rows.push(["seedRuns", SHOWCASE_SEED_RUN_ID, { generation, asOf, counts }]);
   for (let offset = 0; offset < rows.length; offset += 80) {
     const batch = rows.slice(offset, offset + 80);
     await store.patchTogether(batch.map(([kind, id]) => [kind, id]), (...previous) => {

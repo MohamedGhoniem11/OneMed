@@ -189,6 +189,18 @@ describe("M2 medical ingestion API", () => {
     await api.get(`/api/records/${ingest.body.record.id}`).set(bearer(patientToken)).expect(200);
   });
 
+  it("records the user-specified lab observation date and rejects missing, impossible, ambiguous or future dates", async () => {
+    const manual = { patientId: PATIENT, type: "lab", title: "Synthetic observation date",
+      data: { values: [{ name: "Synthetic marker", value: 4, unit: "mg/L" }] } };
+    for (const invalid of [undefined, "", "2023-02-29", "11/12/2020", "9999-01-01"]) {
+      await api.post("/api/records/manual").set(bearer(labToken)).send({ ...manual, observedAt: invalid }).expect(400);
+    }
+    const created = await api.post("/api/records/manual").set(bearer(labToken))
+      .send({ ...manual, observedAt: "2024-02-29" }).expect(201);
+    expect(created.body.record.observedAt).toBe("2024-02-29");
+    expect(created.body.record.createdAt.slice(0,10)).not.toBe("2024-02-29");
+  });
+
   it("supports manual entry by a doctor and blocks patient writes", async () => {
     const created = await api
       .post("/api/records/manual")

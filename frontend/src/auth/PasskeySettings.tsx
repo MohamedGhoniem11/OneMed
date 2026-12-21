@@ -38,10 +38,12 @@ export function PasskeySettings() {
   useEffect(() => {
     if (!eligibleRole) return;
     let active = true;
-    void getStaffPasskeyStatus().then(result => {
+    const sync = () => void getStaffPasskeyStatus().then(result => {
       if (active) setStatus(result);
     }).catch(() => {});
-    return () => { active = false; };
+    sync();
+    window.addEventListener('onemed:authenticator-policy-changed', sync);
+    return () => { active = false; window.removeEventListener('onemed:authenticator-policy-changed', sync); };
   }, [eligibleRole, session?.user.uid]);
   if (!status?.eligible) return null;
 

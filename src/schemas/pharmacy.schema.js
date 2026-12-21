@@ -48,8 +48,8 @@ export function validatePharmacyProfilePatch(body, ownId, cleanHours) {
   if (Object.keys(body).some((key) => !ownFields.has(key))) fail("Only supported pharmacy profile fields can be changed");
 
   const { id: _id, openingHours, ...patch } = body;
-  if (Object.values(patch).some((value) => value === null) || openingHours === null) fail("Profile fields cannot be null");
-  if (Object.hasOwn(patch, "location")
+  if (Object.entries(patch).some(([key, value]) => value === null && key !== "location") || openingHours === null) fail("Profile fields cannot be null");
+  if (Object.hasOwn(patch, "location") && patch.location !== null
       && (!object(patch.location) || Object.keys(patch.location).some((key) => key !== "lat" && key !== "lng"))) {
     fail("Provide a valid business latitude and longitude pair");
   }
@@ -60,6 +60,7 @@ export function validatePharmacyProfilePatch(body, ownId, cleanHours) {
     patch.hours = legacy;
   }
   const result = validate(pharmacyProfileSchema, patch, { partial: true });
+  if (patch.location === null) result.location = null; // Explicit removal, not (0, 0) or an omitted patch.
   if (!Object.keys(result).length) fail("Nothing to update");
   return result;
 }

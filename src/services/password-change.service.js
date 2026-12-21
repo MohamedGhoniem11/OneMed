@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { validReplacementPassword } from "../../shared/password-policy.js";
 import { getIdp } from "../auth/index.js";
-import { env } from "../config/env.js";
-import { PASSWORD_CHANGE_RECOVERY_REQUIRED, requiresMfa } from "../constants/auth.js";
+import { MFA_POLICY_REF, MFA_RECORD, policyFor, validMfaSession } from "./mfa-policy.service.js";
+import { PASSWORD_CHANGE_RECOVERY_REQUIRED } from "../constants/auth.js";
 import { ROLES } from "../constants/roles.js";
 import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
@@ -19,11 +19,11 @@ const wrongPassword = () => httpError(403, "Current password was not accepted.")
 const limited = () => httpError(429, "Too many attempts. Try again later.");
 const unavailable = () => httpError(503, "Password change could not be confirmed.");
 
-function assertCurrent(original, account, session) {
+function assertCurrent(original, account, session, row, factor) {
   if (!account || account.id !== original.id || !ROLES.includes(account.role) ||
       (account.status != null && account.status !== "active") || !session || session.revokedAt ||
       session.userId !== account.id || session.role !== original.role || expires(session.expiresAt) ||
-      expires(session.idleExpiresAt) || (env.mfaEnabled && requiresMfa(account.role) && !session.mfa) ||
+      expires(session.idleExpiresAt) || !validMfaSession(policyFor(row), account, factor, session) ||
       (account.loginPinEnabled === true && session.pinVerified !== true)) throw notCurrent();
   if (account.credentialUpdatePending || account.role !== original.role || account.email !== original.email ||
       ["credentialEpoch", "affiliationChangedAt", "sessionInvalidBefore"]
@@ -54,8 +54,9 @@ export async function changePassword(subject, actor, { currentPassword, newPassw
   const accountRef = ["users", subject.id];
   const sessionRef = ["authSessions", actor.id];
   const attemptRef = [ATTEMPTS, subject.id];
-  await store.patchTogether([accountRef, sessionRef, attemptRef], (account, session, attempts) => {
-    assertCurrent(subject, account, session);
+  const factorRef = [MFA_RECORD, subject.id];
+  await store.patchTogether([accountRef, sessionRef, attemptRef, MFA_POLICY_REF, factorRef], (account, session, attempts, row, factor) => {
+    assertCurrent(subject, account, session, row, factor);
     return [null, null, reserve(attempts)];
   });
 
@@ -72,10 +73,10 @@ export async function changePassword(subject, actor, { currentPassword, newPassw
   if (identity.uid !== subject.id) throw wrongPassword();
 
   const credentialEpoch = randomUUID();
-  await store.patchTogether([accountRef, sessionRef], (account, session) => {
+  await store.patchTogether([accountRef, sessionRef, MFA_POLICY_REF, factorRef], (account, session, row, factor) => {
     // Repeat the session and account checks after the provider call. A concurrent
     // reset, PIN/passkey change or sign-out must not turn stale proof into a write.
-    assertCurrent(subject, account, session);
+    assertCurrent(subject, account, session, row, factor);
     return [{ credentialUpdatePending: true, credentialEpoch, passwordResetId: null }, null];
   });
 

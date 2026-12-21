@@ -62,6 +62,9 @@ async function run() {
         if (stopping) return;
         if (code !== 0) throw Error("The new synthetic showcase could not be initialized. No other data was used. Try --temporary for a fresh workspace.");
         lease.markReady();
+      } else {
+        const renamed = await lease.refreshLabels();
+        if (renamed) console.log("Refreshed synthetic facility labels without resetting your showcase.");
       }
     }
     if (!(await startService("api", "src/server.js", [], projectRoot, apiEnv)) || stopping) return;

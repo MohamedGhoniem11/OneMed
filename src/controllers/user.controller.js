@@ -11,7 +11,7 @@ import { getStore } from "../store/index.js";
 import { accountSummary, changeManagedAccount } from "../services/admin-accounts.service.js";
 
 // Only these fields can be changed by the user/admin profile endpoints.
-function parseProfile(body) {
+function parseProfile(body, { allowEmptyPhone = false } = {}) {
   const { name, phone } = body || {};
   const data = {};
 
@@ -24,8 +24,11 @@ function parseProfile(body) {
   }
 
   if (phone !== undefined) {
-    if (!isValidPhone(phone)) throw httpError(400, "phone number is invalid (example: 01012345678)");
-    data.phone = normalizePhone(phone);
+    if (allowEmptyPhone && phone === "") data.phone = "";
+    else {
+      if (!isValidPhone(phone)) throw httpError(400, "phone number is invalid (example: 01012345678)");
+      data.phone = normalizePhone(phone);
+    }
   }
 
   if (Object.keys(data).length === 0) {
@@ -59,7 +62,7 @@ export const me = async (req, res, next) => {
 
 export const updateMe = async (req, res, next) => {
   try {
-    const user = await service.updateProfile(req.user.uid, parseProfile(req.body));
+    const user = await service.updateProfile(req.user.uid, parseProfile(req.body, { allowEmptyPhone: req.user.role !== 'patient' }));
     user ? res.json(ownUser(user)) : notFound(req, res);
   } catch (e) {
     next(e);

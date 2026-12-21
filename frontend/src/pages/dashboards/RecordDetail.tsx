@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { getDashboardRecord, type DashboardRecord } from '../../api/care-dashboard';
 import { AdminDialog, AdminProblem } from '../admin/shared';
+import { RecordClarifications } from '../clinical/RecordClarifications';
+import { recordClarificationTypes } from '../clinical/clinical-source-copy';
 import './dashboard-record.css';
 
 const strings = {
@@ -86,6 +88,7 @@ export function DashboardRecordDetail({ recordId, patientId, onClose, onForbidde
             : valueLabel(value.referenceLow) + ' – ' + valueLabel(value.referenceHigh)}</td>
         </tr>)}</tbody>
       </table>}
+      {recordClarificationTypes.includes(record.type) && <RecordClarifications recordId={record.id}/>}
     </div>}
   </AdminDialog>;
 }

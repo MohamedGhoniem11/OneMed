@@ -12,6 +12,10 @@ import { Badge, Field, useToast } from '../components/ui';
 import { AuthFrame } from './public-ui/PublicFrame';
 import { pinDigits, usePinCopy } from '../auth/pin-copy';
 import { usePublicCopy } from './public-ui/copy';
+import { StaffRequestForm, StaffStatus } from './public-ui/StaffRequest';
+import { isStaffRole } from './public-ui/staff-registration-api';
+import { useFacilityCopy } from './public-ui/facility-copy';
+import { useStaffCopy } from './public-ui/staff-registration-copy';
 export { Landing } from './public-ui/Landing';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -30,6 +34,8 @@ const roleLabel = (key: string, t: (k: string) => string, invite?: boolean) =>
 
 export function Register() {
   const { t } = useTranslation(); const { language, copy } = usePublicCopy();
+  const facilityCopy=useFacilityCopy();
+  const { copy: staffCopy } = useStaffCopy();
   const { register, verifyOtp } = useAuth(); const nav = useNavigate(); const {toast} = useToast();
   const [step,setStep] = useState(0);
   const [form,setForm] = useState<any>({role:'patient',nameEn:'',nameAr:'',email:'',password:'',phone:'',emergencyContact:{name:'',relationship:'',phone:''},nationalId:'',dateOfBirth:'',gender:'',bloodGroup:'',city:'',address:'',allergies:'',chronicDiseases:''});
@@ -41,9 +47,13 @@ export function Register() {
   const setE = (k:string,v:string)=>setForm((f:any)=>({...f,emergencyContact:{...f.emergencyContact,[k]:v}}));
   const cls = (key:string)=>`input ${errors[key]?'invalid':''}`;
   // Only patients and doctors can self-register; staff accounts are provisioned
-  // by an administrator. Keep the roles visible but never send a doomed request.
-  const inviteOnly = form.role==='lab_staff'||form.role==='pharmacy'||form.role==='hospital_admin'||form.role==='admin';
-  const goBack = () => { setErrors({}); if (step>0 && step<4) setStep(step-1); else nav('/'); };
+  // by an administrator. Eligible staff send an application instead.
+  const requestRole = isStaffRole(form.role) ? form.role : null;
+  const inviteOnly = !!requestRole || form.role === 'admin';
+  const clinician=form.role==='doctor';
+  const stepList=clinician ? STEPS.filter(key=>key!=='emergencyContact') : STEPS;
+  const displayStep=clinician && step>1 ? step-1 : step;
+  const goBack = () => { setErrors({}); if (step>0 && step<4) setStep(clinician && step===2 ? 0 : step-1); else nav('/'); };
 
   const validate = (stepNo:number) => {
     const e:Record<string,string> = {};
@@ -67,6 +77,10 @@ export function Register() {
       if (!form.dateOfBirth) e.dateOfBirth = t('fieldRequiredNamed',{field:t('dateOfBirth')});
       if (!['male','female'].includes(form.gender)) e.gender = t('fieldRequiredNamed',{field:t('gender')});
     }
+    if (stepNo===2 && clinician) {
+      if (!form.specialty?.trim()) e.specialty=t('fieldRequiredNamed',{field:t('specialty')});
+      if (!form.licenseNumber || form.licenseNumber.trim().length<3) e.licenseNumber=t('fieldRequiredNamed',{field:t('licenseNumber')});
+    }
     if (stepNo===2 && ['patient','doctor'].includes(form.role) && !form.city.trim()) {
       e.city = t('fieldRequiredNamed',{field:t('city')});
     }
@@ -77,21 +91,21 @@ export function Register() {
     const found = validate(step);
     if (Object.keys(found).length) { setErrors(found); toast(t('checkFields'),true); return; }
     setErrors({});
-    if (step<3) { setStep(step+1); return; }
+    if (step<3) { setStep(clinician && step===0 ? 2 : step+1); return; }
     setBusy(true);
     try {
-      const allergies:string[] = String(form.allergies||'').split(',').map(s=>s.trim()).filter(Boolean);
-      const chronicDiseases:string[] = String(form.chronicDiseases||'').split(',').map(s=>s.trim()).filter(Boolean);
+      const allergies:string[] = String(form.allergies||'').split(/[,،]/).map(s=>s.trim()).filter(Boolean);
+      const chronicDiseases:string[] = String(form.chronicDiseases||'').split(/[,،]/).map(s=>s.trim()).filter(Boolean);
       let profile: Record<string, any> = {};
       if (form.role==='patient') {
         profile = { patient:{ nationalId:form.nationalId, dateOfBirth:form.dateOfBirth, gender:form.gender,
           ...(form.bloodGroup && { bloodGroup:form.bloodGroup }), city:form.city.trim(), address:form.address, allergies, chronicDiseases } };
       } else if (form.role==='doctor') {
-        profile = { doctor:{ specialty:form.specialty, licenseNumber:form.licenseNumber, city:form.city.trim(), clinicName:form.clinicName } };
+        profile = { doctor:{ specialty:form.specialty.trim(), licenseNumber:form.licenseNumber.trim(), city:form.city.trim(), ...(form.clinicName?.trim() && {clinicName:form.clinicName.trim()}) } };
       }
       const r = await register({ nameEn:normalizeFullName(form.nameEn), nameAr:normalizeFullName(form.nameAr),
         email:form.email, password:form.password, role:form.role,
-        phone:form.phone, emergencyContact:form.emergencyContact, ...profile });
+        phone:form.phone, ...(!clinician && {emergencyContact:form.emergencyContact}), ...profile });
       if (r.requiresOtp) {
         setChallengeId(r.challengeId);
         setStep(4);
@@ -128,11 +142,11 @@ export function Register() {
   const digits = new Intl.NumberFormat(language);
   return <AuthFrame title={t('register')} description={copy.authRegisterNote} onBack={goBack}
     lead={step < 4 && !inviteOnly ? <div className="public-steps">
-      <p role="status">{t('step')} {digits.format(step + 1)} {t('of')} {digits.format(STEPS.length)}</p>
+      <p role="status">{t('step')} {digits.format(displayStep + 1)} {t('of')} {digits.format(stepList.length)}</p>
       <ol className="stepper" aria-label={t('registrationSteps')}>
-        {STEPS.map((key, i) => <li key={key} className={i < step ? 'done' : i === step ? 'current' : ''}
-          aria-current={i === step ? 'step' : undefined}>
-          <span className="stepper-num" aria-hidden="true">{i < step ? <CheckCircle2 size={14}/> : digits.format(i + 1)}</span>
+        {stepList.map((key, i) => <li key={key} className={i < displayStep ? 'done' : i === displayStep ? 'current' : ''}
+          aria-current={i === displayStep ? 'step' : undefined}>
+          <span className="stepper-num" aria-hidden="true">{i < displayStep ? <CheckCircle2 size={14}/> : digits.format(i + 1)}</span>
           <span className="stepper-label">{t(key)}</span>
         </li>)}
       </ol>
@@ -144,9 +158,9 @@ export function Register() {
       {errors.form && <div className="alert red" role="alert">{errors.form}</div>}
       {step===0 && <>
         <h2 className="sr-only">{t('profile')}</h2>
-        <Field label={t('role')} hint={inviteOnly ? t('inviteNote') : undefined}>
+        <Field label={t('role')} hint={form.role === 'admin' ? staffCopy.systemAdmin : undefined}>
           <select name="role" className={cls('role')} value={form.role} onChange={e=>set('role',e.target.value)}>
-            {ROLE_OPTIONS.map(r=><option key={r.id} value={r.id}>{roleLabel(r.key,t,r.invite)}</option>)}
+            {ROLE_OPTIONS.map(r=><option key={r.id} value={r.id}>{isStaffRole(r.id) ? t(r.key) + ' · ' + staffCopy.requestOnly : roleLabel(r.key,t,r.invite)}</option>)}
           </select>
         </Field>
         {!inviteOnly && <><BilingualNameFields values={form} errors={errors} onChange={set}/>
@@ -185,8 +199,10 @@ export function Register() {
         </>:<>
           {(form.role==='hospital_admin'||form.role==='admin') && <div className="alert amber">{t('inviteNote')}</div>}
           {form.role==='doctor' && <>
-            <Field label={t('specialty')}><input className="input" value={form.specialty||''} onChange={e=>set('specialty',e.target.value)}/></Field>
-            <Field label={t('licenseNumber')}><input className="input" value={form.licenseNumber||''} onChange={e=>set('licenseNumber',e.target.value)}/></Field>
+            <p className="hint">{facilityCopy.clinician}</p>
+            <Field label={t('specialty')} error={errors.specialty}><input name="specialty" maxLength={80} className={cls('specialty')} value={form.specialty||''} onChange={e=>set('specialty',e.target.value)}/></Field>
+            <Field label={t('licenseNumber')} error={errors.licenseNumber}><input name="licenseNumber" maxLength={40} className={cls('licenseNumber')} value={form.licenseNumber||''} onChange={e=>set('licenseNumber',e.target.value)}/></Field>
+            <Field label={facilityCopy.clinic}><input className="input" name="clinicName" dir="auto" maxLength={100} value={form.clinicName || ''} onChange={e=>set('clinicName',e.target.value)}/></Field>
           </>}
           <Field label={t('city')} error={errors.city}><input name="city" className={cls('city')} value={form.city} onChange={e=>set('city',e.target.value)}/></Field>
         </>}
@@ -199,7 +215,8 @@ export function Register() {
           <dt>{t('fullNameArabic')}</dt><dd><bdi dir="rtl" lang="ar">{normalizeFullName(form.nameAr)}</bdi></dd>
           <dt>{t('email')}</dt><dd>{form.email}</dd>
           <dt>{t('phoneNumber')}</dt><dd><bdi dir="ltr">{form.phone}</bdi></dd>
-          <dt>{t('emergencyContact')}</dt><dd>{form.emergencyContact.name} - <bdi dir="ltr">{form.emergencyContact.phone}</bdi></dd>
+          {!clinician && <><dt>{t('emergencyContact')}</dt><dd>{form.emergencyContact.name} - <bdi dir="ltr">{form.emergencyContact.phone}</bdi></dd></>}
+          {clinician && <><dt>{t('specialty')}</dt><dd>{form.specialty}</dd><dt>{t('licenseNumber')}</dt><dd>{form.licenseNumber}</dd>{form.clinicName?.trim() && <><dt>{facilityCopy.clinic}</dt><dd>{form.clinicName}</dd></>}</>}
           <dt>{t('role')}</dt><dd>{roleLabelKeyFor(form.role,t)}</dd>
           {form.role==='patient' && <>
             <dt>{t('gender')}</dt><dd>{t(form.gender)}</dd>
@@ -218,9 +235,12 @@ export function Register() {
         {!inviteOnly && (step < 4
           ? <button type="submit" className="btn primary" disabled={busy} aria-busy={busy}>{busy ? t('loading') : t(step === 3 ? 'confirm' : 'continue')}</button>
           : <button type="submit" className="btn primary" disabled={busy || !challengeId} aria-busy={busy}>{busy ? t('loading') : t('verifyOtp')}</button>)}
-        <Link className="public-auth-link" to="/login">{t('login')}</Link>
+        {!inviteOnly && <Link className="public-auth-link" to="/login">{t('login')}</Link>}
       </div>
     </form>
+    {step === 0 && requestRole && <StaffRequestForm key={requestRole} role={requestRole} />}
+    {step === 0 && <StaffStatus />}
+    {inviteOnly && <div className="auth-body"><Link className="public-auth-link" to="/login">{t('login')}</Link></div>}
   </AuthFrame>;
 }
 

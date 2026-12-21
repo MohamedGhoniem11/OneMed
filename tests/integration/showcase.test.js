@@ -12,6 +12,7 @@ import { SHOWCASE_LOGINS } from "../../scripts/fixtures/showcase-local-logins.mj
 import { GENERATION, PLACES, ref } from "../../scripts/fixtures/showcase-people.mjs";
 import { freshTarget } from "../../scripts/seed-showcase.mjs";
 import { extractPdfText } from "../../src/services/pdf.service.js";
+import { projectEmergency } from "../../src/services/emergency-projection.js";
 
 const root = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const fixed = new Date("2026-12-27T03:00:00.000Z");
@@ -19,7 +20,7 @@ const base = buildShowcase(fixed);
 const docs = (kind) => Object.fromEntries(base.rows.filter(([name]) => name === kind).map(([, id, doc]) => [id, doc]));
 const dates = (text) => /^\d{4}-\d\d-\d\dT/.test(text);
 
-describe("showcase v3 authored data", () => {
+describe("showcase v4 authored data", () => {
   it("is bilingual, entirely new, and portable without identities, credentials or contact routes from outside the fixture", () => {
     expect(buildShowcase(fixed)).toEqual(base);
     expect(base.asOf).toBe("2026-12-26");
@@ -33,14 +34,19 @@ describe("showcase v3 authored data", () => {
       expect(p.name).toBe(p.nameEn);
       expect(Object.hasOwn(p, "password")).toBe(false);
     }
-    for (const [, id, row] of base.rows) {
-      expect(id.startsWith("sc2_") && row.fixtureGeneration === GENERATION).toBe(true);
+    for (const [collection, id, row] of base.rows) {
+      expect(id).toMatch(collection === "recordClarifications" ? /^[0-9a-f]{64}$/u : /^sc2_/u);
+      expect(row.fixtureGeneration).toBe(GENERATION);
       for (const key of ["password", "phone", "contactPhone", "nationalId", "latitude", "longitude", "token", "linkToken"]) {
         expect(row).not.toHaveProperty(key);
       }
       if (row.contactEmail) expect(row.contactEmail).toMatch(/@onemed\.example$/);
     }
-    expect(docs("emergencyQr")).toEqual({}); expect(docs("nfcLinks")).toEqual({});
+    for (const kind of ["emergencyQr", "nfcTokens", "wearableAccess", "connectionTokens", "userMfa", "authLoginPins", "authStaffPasskeys",
+      "staffRegistrationReceipts", "accountInvites", "deviceTokens"]) {
+      expect(docs(kind)).toEqual({});
+    }
+    for (const patient of Object.values(docs("patients"))) expect(projectEmergency(patient).visible).toEqual({});
     expect(JSON.stringify(base.rows)).not.toContain(SHOWCASE_LOGINS[0].password);
   });
 
@@ -57,6 +63,72 @@ describe("showcase v3 authored data", () => {
         && /[0-9]/.test(p.password) && /[^a-zA-Z0-9]/.test(p.password)).toBe(true);
       expect(records.includes(p.password)).toBe(false);
       expect(guide.includes("`" + p.email + "` | `" + p.password + "`")).toBe(true);
+    }
+  });
+
+  it("fills role-specific profiles, bilingual facilities and distinct historical staff requests", () => {
+    const users = docs("users");
+    const organizations = { ...docs("institutions"), ...docs("pharmacies") };
+    for (const organization of Object.values(organizations)) {
+      expect(organization.name).toBe(organization.nameEn);
+      expect(organization.nameEn).toMatch(/\p{Script=Latin}/u);
+      expect(organization.nameAr).toMatch(/\p{Script=Arabic}/u);
+      expect(organization.nameAr).not.toMatch(/\p{Script=Latin}/u);
+      expect(organization.city).toBeTruthy();
+      expect(organization.licenseNumber).toMatch(/^FIXTURE-/u);
+      expect(organization.contactEmail).toMatch(/@onemed\.example$/u);
+    }
+    for (const user of Object.values(users)) {
+      if (user.role !== "patient") expect(user.workTitle).toMatch(/\p{Script=Latin}.*\p{Script=Arabic}/u);
+      if (user.institutionId) expect(organizations[user.institutionId]).toBeDefined();
+    }
+    const requests = docs("staffRegistrationRequests");
+    expect(new Set(Object.values(requests).map(row => row.status)))
+      .toEqual(new Set(["pending", "approved", "declined"]));
+    for (const req of Object.values(requests)) {
+      expect(validFullName(req.nameEn, "en") && validFullName(req.nameAr, "ar")).toBe(true);
+      expect(req.email).toMatch(/@onemed\.example$/u);
+      expect(Date.parse(req.expiresAt) - Date.parse(req.createdAt)).toBe(30 * 86400000);
+      if (req.organizationId) {
+        expect(req.facility).toBeNull();
+        expect(organizations[req.organizationId].name).toEqual(req.organizationName);
+      } else {
+        expect(req.facility).toMatchObject({ name: req.organizationName, nameEn: req.organizationName });
+        expect(Object.values(organizations).some(row => row.name === req.organizationName)).toBe(false);
+        expect(Object.values(users).some(row => row.email === req.email)).toBe(false);
+      }
+      if (req.reviewedAt) {
+        expect(req.createdAt < req.reviewedAt && req.reviewedAt < req.expiresAt).toBe(true);
+        expect(users[req.reviewedBy].role).toBe("admin");
+      }
+    }
+    const pending = requests[ref("request_pharmacy_open")];
+    expect(pending.status).toBe("pending");
+    const approved = requests[ref("request_hospital_approved")];
+    expect(users[ref("dina")]).toMatchObject({ email: approved.email, institutionId: approved.organizationId });
+    expect(approved.reviewedAt < users[ref("dina")].createdAt).toBe(true);
+    expect(requests[ref("request_pharmacy_declined")].reason).toBeTruthy();
+  });
+
+  it("includes active and past courses, recorded and unknown allergies, and linked immutable source clarifications", () => {
+    const users = docs("users"), records = docs("records"), patients = docs("patients");
+    expect(Object.values(patients).filter(row => row.allergies.length).length).toBeGreaterThan(2);
+    expect(patients[ref("shenouda")]).toMatchObject({ allergies: [], chronicDiseases: [], activeMedications: [] });
+    expect(patients[ref("shenouda")]).not.toHaveProperty("bloodGroup");
+    const courses = Object.values(docs("medicationCourses"));
+    expect(courses.map(row => row.status)).toContain("active");
+    expect(courses.map(row => row.status)).toContain("past");
+    for (const course of courses) {
+      expect(patients[course.patientId]).toBeDefined();
+      expect(course.documented).toBe(true);
+      if (course.status === "past") expect(course.startDate <= course.endDate).toBe(true);
+    }
+    expect(Object.keys(docs("recordClarifications"))).toHaveLength(2);
+    for (const note of Object.values(docs("recordClarifications"))) {
+      const record = records[note.recordId];
+      expect(record).toMatchObject({ patientId: note.patientId, reviewed: true, uploadedBy: note.authorId, institutionId: note.institutionId });
+      expect(note.authorRole).toBe(users[note.authorId].role);
+      expect(note.createdAt > record.createdAt && note.createdAt < fixed.toISOString()).toBe(true);
     }
   });
 
@@ -81,8 +153,14 @@ describe("showcase v3 authored data", () => {
     }
     for (const [id, rx] of Object.entries(orders)) {
       expect(patient[rx.patientId]).toBeDefined(); expect(users[rx.doctorId].institutionId).toBe(rx.institutionId);
+      const writtenAt = rx.confirmedAt ?? rx.createdAt;
       expect(grants.some(g => g.patientId === rx.patientId && g.granteeId === rx.doctorId && g.scope.includes("prescriptions")
-        && g.status === "active" && g.grantedAt <= rx.confirmedAt && rx.confirmedAt < g.expiresAt)).toBe(true);
+        && g.status === "active" && g.grantedAt <= writtenAt && writtenAt < g.expiresAt)).toBe(true);
+      if (rx.status === "pending") {
+        expect(rx).not.toHaveProperty("confirmedAt");
+        expect(rx).toMatchObject({ orderStatus: null, pharmacyId: null, conversationId: null, currentAssignmentId: null });
+        continue;
+      }
       expect(rx.date <= rx.confirmedAt && rx.confirmedAt <= rx.updatedAt && rx.updatedAt < fixed.toISOString()).toBe(true);
       if (!rx.pharmacyId) { expect(rx.currentAssignmentId).toBeNull(); continue; }
       expect(assignments[rx.currentAssignmentId]).toMatchObject({ orderId: id, state: "current", patientId: rx.patientId,
@@ -149,7 +227,9 @@ describe("showcase seed isolation and HTTP entry points", () => {
     for (const patch of [{ ONEMED_SHOWCASE: "" }, { NODE_ENV: "production" }, { HOST: "0.0.0.0" },
       { AUTH_PROVIDER: "firebase" }, { PERSISTENCE: "firestore" }, { STORAGE_DRIVER: "firebase" }, { MFA_ENABLED: "true" },
       { FIRESTORE_EMULATOR_HOST: "localhost:9191" }, { GEMINI_API_KEY: "not-real" },
-      { LOCAL_DATA_DIR: path.join(work, "unrelated") }, { GOOGLE_APPLICATION_CREDENTIALS: path.join(work, "wrong.json") }]) {
+      { LOCAL_DATA_DIR: path.join(work, "unrelated") },
+      ...[2, 3].map(v => ({ LOCAL_DATA_DIR: path.join(root, "data", "showcase-v" + v, "data") })),
+      { GOOGLE_APPLICATION_CREDENTIALS: path.join(work, "wrong.json") }]) {
       await expect(freshTarget({ ...isolated, ...patch })).rejects.toMatchObject({ code: "SHOWCASE_REFUSED" });
     }
     expect(await fs.readdir(work)).toEqual([]);
@@ -164,15 +244,17 @@ describe("showcase seed isolation and HTTP entry points", () => {
     const initial = node("scripts/seed-showcase.mjs");
     expect(initial.stderr).toBe(""); expect(initial.status).toBe(0);
     const report = JSON.parse(initial.stdout);
-    expect(report).toMatchObject({ generation: GENERATION, counts: { patients: 16, users: 26, guidelineChunks: 30, recordDrafts: 1 } });
+    expect(report).toMatchObject({ generation: GENERATION, counts: { patients: 16, users: 26, guidelineChunks: 30, recordDrafts: 1,
+      medicationCourses: 4, recordClarifications: 2, prescriptions: 16, staffRegistrationRequests: 4 } });
     const file = path.join(data, "local-db.json"), before = await fs.readFile(file);
     const rerun = node("scripts/seed-showcase.mjs");
     expect(rerun.status).not.toBe(0); expect(rerun.stderr).toContain("not empty");
     expect((await fs.readFile(file)).equals(before)).toBe(true);
     expect(await fs.readdir(data)).toEqual(["local-db.json"]);
     const db = JSON.parse(before.toString("utf8")).collections;
-    expect(db.seedRuns.showcase_v3.generation).toBe(GENERATION);
-    expect(Object.values(db.users).every(p => p.fixtureGeneration === GENERATION && !p.mfaEnabled)).toBe(true);
+    expect(db.seedRuns.showcase_v4.generation).toBe(GENERATION);
+    expect(Object.values(db.users).every(p => p.fixtureGeneration === GENERATION && !p.mfaEnabled && p.legacyMfaOptOut === true)).toBe(true);
+    for (const kind of ["authLoginPins", "userMfa", "staffRegistrationReceipts", "accountInvites"]) expect(db).not.toHaveProperty(kind);
     expect(Object.keys(db.authUsers).every(id => id.startsWith("sc2_"))).toBe(true);
     for (const u of SHOWCASE_LOGINS) expect(before.includes(Buffer.from(u.password))).toBe(false);
     expect(Object.values(db.guidelineChunks).every(g => g.embeddingModel === "offline-256" && g.reviewStatus === "needs_physician_review")).toBe(true);
@@ -209,6 +291,10 @@ describe("showcase seed isolation and HTTP entry points", () => {
     expect(text).toContain("Confidential");
     const own = await api("/patients/me", patient);
     expect(own.data.id).toBe(ref("nouran"));
+    expect(own.data.allergies[0]).toMatch(/Penicillin/u);
+    const course = await api("/analytics/dashboard/medications", patient);
+    expect(course.data.courses).toMatchObject([{ id: ref("course_nouran"), status: "active" }]);
+    expect((await api("/emergency/mine", patient)).data.visible).toEqual({});
     expect((await api("/records", patient)).data.items.every(r => r.patientId === ref("nouran") && r.reviewed)).toBe(true);
     expect((await api("/records/pending", lab)).data.items.map(r => r.id)).toEqual([ref("lab_hold_hanan")]);
     expect((await api("/records/" + ref("lab_hold_hanan"), patient)).status).toBe(404);
@@ -224,6 +310,35 @@ describe("showcase seed isolation and HTTP entry points", () => {
     const messages = await api("/messages/conversations/" + ref("thread_nouran_pickup") + "/messages", patient);
     expect(messages.data.messages).toHaveLength(2);
     expect((await api("/fulfillment/pharmacies", patient)).data.pharmacies).toHaveLength(3);
+    const staffQueue = "/admin/staff-registration/requests";
+    for (const status of ["pending", "approved", "declined"]) {
+      const queue = await api(staffQueue + "?status=" + status, admin);
+      expect(queue.status).toBe(200);
+      expect(queue.data.items.length).toBeGreaterThan(0);
+      expect(queue.data.items.every(row => row.status === status)).toBe(true);
+      if (status === "pending") expect(queue.data.items.find(row => row.id === ref("request_pharmacy_open")).facility)
+        .toMatchObject({ nameEn: "OneMed Smouha Pharmacy" });
+    }
+    expect((await api(staffQueue, lab)).status).toBe(403);
+    const publicPharmacies = await api("/staff-registration/organizations?role=pharmacy");
+    expect(publicPharmacies.data.items).toHaveLength(3);
+    expect(publicPharmacies.data.items.every(row => typeof row.nameAr === "string")).toBe(true);
+    expect(publicPharmacies.data.items.some(row => row.name === "OneMed Smouha Pharmacy")).toBe(false);
+    const draftPath = "/prescriptions/" + ref("rx_nouran_unpublished");
+    expect((await api(draftPath, doctor)).data).toMatchObject({ status: "pending", pharmacyId: null });
+    expect((await api(draftPath, patient)).status).toBe(404);
+    const clinicClarification = "/records/" + ref("followup_note_nouran") + "/clarifications";
+    const labClarification = "/records/" + ref("sugar_2_nouran") + "/clarifications";
+    expect((await api(clinicClarification, doctor)).data).toMatchObject({
+      mayAppend: true, items: [{ authorRole: "doctor" }],
+    });
+    expect((await api(clinicClarification, patient)).data).toMatchObject({
+      mayAppend: false, items: [{ authorRole: "doctor" }],
+    });
+    expect((await api(labClarification, lab)).data).toMatchObject({
+      mayAppend: true, items: [{ authorRole: "lab_staff" }],
+    });
+    expect((await api(clinicClarification, lab)).status).toBe(404);
     expect((await api("/hospital-admin/patients", hospital)).data.patients).toHaveLength(10);
     expect((await api("/admin/organizations?type=lab&status=pending", admin)).data.organizations.some(o => o.id === PLACES.pending)).toBe(true);
     for (const role of [hospital, admin]) expect((await api("/patients/" + ref("nouran") + "/records", role)).status).toBe(403);

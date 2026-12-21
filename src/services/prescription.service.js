@@ -6,6 +6,7 @@ import {
 } from "../schemas/prescription.schema.js";
 import { httpError } from "../utils/http-error.js";
 import { consentInternals, findActiveConsent, findActiveForGrantee } from "./consent.service.js";
+import { effectiveOrganizationStatus, organizationType } from "./organization-policy.service.js";
 
 const COLLECTION = "prescriptions";
 const PRESCRIPTION_SCOPE = "prescriptions";
@@ -15,6 +16,72 @@ const UNASSIGNED = Object.freeze({
 
 export function isPublishedPrescription(prescription) {
   return prescription?.status === PRESCRIPTION_STATUS.CONFIRMED;
+}
+
+export function isDiscardedPrescription(prescription) {
+  return prescription?.status === PRESCRIPTION_STATUS.DISCARDED;
+}
+
+function isUnassignedDraft(draft) {
+  return draft?.status === PRESCRIPTION_STATUS.PENDING && !draft.confirmedAt && !draft.pharmacyId
+    && !draft.pharmacyName && !draft.orderStatus && !draft.currentAssignmentId && !draft.conversationId;
+}
+
+const unavailableDraft = () => httpError(404, "Prescription draft not available");
+const draftChanged = () => httpError(409, "Only an unassigned pending prescription can be changed");
+const affiliationOf = (row) => row?.institutionId || null;
+
+async function authorizeDraft(draft, doctorId, institutionId) {
+  if (!draft || draft.doctorId !== doctorId || affiliationOf(draft) !== institutionId || isDiscardedPrescription(draft)) {
+    throw unavailableDraft();
+  }
+  if (!isUnassignedDraft(draft)) throw draftChanged();
+  const [grant, patient] = await Promise.all([
+    requirePrescriptionConsent(draft.patientId, doctorId),
+    getStore().get("users", draft.patientId),
+  ]);
+  if (patient?.role !== "patient" || patient.status !== "active") throw unavailableDraft();
+  return grant;
+}
+
+export async function viewDraft(draft, doctorId, institutionId = null) {
+  await authorizeDraft(draft, doctorId, institutionId);
+  return prescriptionView(draft);
+}
+
+// Commit only the status change, and verify that the input snapshot still
+// belongs to this verified prescriber, patient, current consent and affiliation.
+export async function discardDraft(id, doctorId, { institutionId = null, sessionId } = {}) {
+  if (!sessionId) throw httpError(401, "Sign in again");
+  const store = getStore();
+  const draft = await getById(id);
+  const grant = await authorizeDraft(draft, doctorId, institutionId);
+  await store.patchTogether([
+    [COLLECTION, id], [consentInternals.CONSENTS, grant.id], ["users", doctorId], ["doctors", doctorId],
+    ["users", draft.patientId], ["authSessions", sessionId], ...(institutionId ? [["institutions", institutionId]] : []),
+  ], (current, consent, account, profile, patient, session, organization) => {
+    const now = new Date();
+    if (!current || current.doctorId !== doctorId || current.patientId !== draft.patientId ||
+        affiliationOf(current) !== institutionId) throw unavailableDraft();
+    if (!isUnassignedDraft(current)) throw draftChanged();
+    if (account?.role !== "doctor" || account.status !== "active" || account.credentialUpdatePending ||
+        profile?.verified !== true || profile.active === false || profile.disabled === true ||
+        (profile.institutionId || account.institutionId || null) !== institutionId ||
+        (profile.institutionId && account.institutionId && profile.institutionId !== account.institutionId) ||
+        (institutionId && effectiveOrganizationStatus(organization, organizationType(organization)) !== "active") ||
+        !isPrescriptionGrant(consent, draft.patientId, doctorId)) throw httpError(403, "An active prescription consent is required");
+    if (patient?.role !== "patient" || patient.status !== "active") throw unavailableDraft();
+    const cutoff = [account.sessionInvalidBefore, account.affiliationChangedAt, organization?.sessionInvalidBefore];
+    if (!session || session.userId !== doctorId || session.role !== "doctor" || session.revokedAt ||
+        (account.credentialEpoch ?? null) !== (session.credentialEpoch ?? null) ||
+        (account.loginPinEnabled === true && session.pinVerified !== true) ||
+        !(new Date(session.expiresAt) > now) || !(new Date(session.idleExpiresAt) > now) ||
+        cutoff.some(value => value && !(new Date(session.createdAt) > new Date(value)))) {
+      throw httpError(401, "Sign in again");
+    }
+    return [{ status: PRESCRIPTION_STATUS.DISCARDED, discardedAt: now, discardedBy: doctorId, updatedAt: now }];
+  });
+  return { id, patientId: draft.patientId, status: PRESCRIPTION_STATUS.DISCARDED };
 }
 
 function isPrescriptionGrant(grant, patientId, doctorId) {
@@ -101,8 +168,7 @@ async function writePrescription({ doctorId, patientId, institutionId = null, id
       if (!existing || existing.doctorId !== doctorId || existing.patientId !== patientId) {
         throw httpError(403, "Forbidden");
       }
-      if (existing.status !== PRESCRIPTION_STATUS.PENDING || existing.orderStatus || existing.pharmacyId
-          || existing.currentAssignmentId) throw httpError(409, "Only an unassigned pending prescription can be confirmed");
+      if (!isUnassignedDraft(existing) || affiliationOf(existing) !== institutionId) throw draftChanged();
     } else if (existing) {
       throw httpError(409, "Prescription already exists");
     }
@@ -167,7 +233,7 @@ export async function confirm(id, doctorId, body, { institutionId = null } = {})
   });
 }
 
-export async function list({ doctorId, patientId, publishedOnly = false, allowedPatients, limit = 20, startAfter } = {}) {
+export async function list({ doctorId, patientId, publishedOnly = false, allowedPatients, institutionId = null, limit = 20, startAfter } = {}) {
   const where = [];
   if (doctorId) where.push({ field: "doctorId", op: "==", value: doctorId });
   if (patientId) where.push({ field: "patientId", op: "==", value: patientId });
@@ -179,7 +245,10 @@ export async function list({ doctorId, patientId, publishedOnly = false, allowed
     limit,
     startAfter,
   });
-  const visible = allowedPatients ? items.filter((item) => allowedPatients.has(item.patientId)) : items;
+  const visible = items.filter((item) => !isDiscardedPrescription(item)
+    && (!allowedPatients || allowedPatients.has(item.patientId))
+    && (item.status !== PRESCRIPTION_STATUS.PENDING || (item.doctorId === doctorId
+      && isUnassignedDraft(item) && affiliationOf(item) === institutionId)));
   return { prescriptions: visible.map(prescriptionView), nextCursor };
 }
 

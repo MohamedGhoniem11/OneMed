@@ -8,6 +8,7 @@ import { PatientConsents, PatientNotifications, PatientRecords, PatientSettings 
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), listRecords: vi.fn(), listNotifications: vi.fn(), listPatientConsents: vi.fn(), grantConsent: vi.fn(), revokeConsentApi: vi.fn(),
+  readOwnEmergencyDetails: vi.fn(), getRecordClarifications: vi.fn(),
 }));
 vi.mock('../api/client', () => api);
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ session:{user:{uid:'synthetic-patient',role:'patient'}} }) }));
@@ -55,6 +56,15 @@ describe('patient presentation uses the authorized existing content', () => {
     expect(statuses.map(badge=>badge.textContent)).toEqual(['Not recorded','High']);
     expect(statuses.map(badge=>badge.classList.contains('gray'))).toEqual([true,false]);
     expect(statuses[1].classList.contains('red')).toBe(true);
+    api.getRecordClarifications.mockResolvedValue({ items:[{
+      id:'fixture-clarification',text:'Correction exists without replacing the value.',createdAt:'2026-12-07T00:00:00Z',
+      authorRole:'lab_staff',authorName:'Fixture lab author',
+    }], mayAppend:false, nextCursor:null });
+    const clarifications = [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find(action=>action.textContent==='Record clarifications')!;
+    await act(async()=>clarifications.click());
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('Correction exists without replacing the value.');
+    expect(host.querySelector('[role="dialog"] textarea')).toBeNull();
   });
 
   const dialogButton = (text:string) => [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
@@ -119,13 +129,23 @@ describe('patient presentation uses the authorized existing content', () => {
     expect(host.textContent).toContain('review a new scoped request');
     expect(api.grantConsent).not.toHaveBeenCalled();
   });
-  it('uses labelled phone-keypad fields, with independent autofill groups and stable number direction',async()=>{
+  it('uses the canonical multi-contact form, separate from the sign-in contact phone',async()=>{
+    api.readOwnEmergencyDetails.mockResolvedValue({ bloodGroup:'', allergies:[], chronicDiseases:[], activeMedications:[],
+      primaryPhysician:'', primaryPhysicianPhone:'', emergencyContacts:[
+        { name:'Fixture one', phone:'01000123456', relationship:'Friend' },
+        { name:'Fixture two', phone:'01000987654', relationship:'Family' },
+      ],
+    });
     await render(<PatientSettings/>);
     const phones=[...host.querySelectorAll<HTMLInputElement>('input[type="tel"]')];
     expect(phones.map(input=>[input.labels?.[0]?.textContent,input.inputMode,input.dir,input.autocomplete])).toEqual([
-      ['Phone Number','tel','ltr','tel'], ['Phone Number','tel','ltr','section-emergency tel'],
+      ['Phone Number','tel','ltr','tel'],
     ]);
     expect(host.querySelector<HTMLInputElement>('input[type="email"]')?.disabled).toBe(true);
+    const editor = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Edit your allergy and medication list')!;
+    await act(async()=>editor.click());
+    expect([...host.querySelectorAll<HTMLInputElement>('#reported-health input[type="tel"]')].map(input=>input.value))
+      .toEqual(['01000123456','01000987654','']);
   });
 
   it('does not substitute an empty notification claim for a failed request',async()=>{

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { readOwnEmergencyDetails, saveOwnEmergencyDetails, type OwnEmergencyDetails } from '../../api/client';
-import { Card } from '../../components/ui';
+import { Card, Field } from '../../components/ui';
+import { clinicalCopy } from '../clinical/clinical-source-copy';
+import './studio.css';
 
 const copy = {
   en: {
@@ -38,15 +40,18 @@ const listText = (details: OwnEmergencyDetails) => ({
 const errorMessages = ['failed', 'saveError', 'tooMany'] as const;
 type ErrorMessage = (typeof errorMessages)[number];
 
-export function StudioDetailsEditor({ locale, online, busy, onSaved }: {
-  locale: string; online: boolean; busy: boolean; onSaved: () => void;
+export function StudioDetailsEditor({ locale, online, busy, onSaved, clinicalProfile = false }: {
+  locale: string; online: boolean; busy: boolean; onSaved: () => void; clinicalProfile?: boolean;
 }) {
-  const labels = copy[locale.startsWith('ar') ? 'ar' : 'en'];
+  const base = copy[locale.startsWith('ar') ? 'ar' : 'en'];
+  const c = clinicalCopy(locale);
+  const labels = clinicalProfile ? { ...base, title: c.clinicalEditorTitle, open: c.clinicalEditor } : base;
   const [open, setOpen] = useState(false);
   return <Card title={labels.title} action={!open && (
     <button type="button" className="btn outline" onClick={() => setOpen(true)} disabled={!online}>{labels.open}</button>
   )}>
     <p className="muted">{labels.hint}</p>
+    <p className="muted">{c.allergyUnknown} {c.allergyCorrection}</p>
     {open && <DetailsForm labels={labels} online={online} busy={busy} close={() => setOpen(false)} onSaved={onSaved}/>}
   </Card>;
 }
@@ -131,16 +136,17 @@ function DetailsForm({ labels, online, busy, close, onSaved }: {
         </select>
       </label>
       <p className="muted">{labels.lines}</p>
-      {listFields.map(([key, count, length]) => <label key={key}>{labels[key]}
+      {listFields.map(([key, count, length]) => <Field key={key} label={labels[key]}>
         <textarea className="input" rows={3} maxLength={count * (length + 1)} value={lists[key]}
           onChange={event => { setSaved(false); setLists({ ...lists, [key]: event.target.value }); }}/>
-      </label>)}
+      </Field>)}
       <fieldset>
         <legend>{labels.emergencyContacts}</legend>
         {draft.emergencyContacts.map((contact, index) => <fieldset key={index} className="studio-contact">
           <legend>{labels.emergencyContacts} {index + 1}</legend>
           {(['name', 'phone', 'relationship'] as const).map(key => <label key={key}>{labels[key]}
             <input className="input" value={contact[key]} type={key === 'phone' ? 'tel' : 'text'}
+              dir={key === 'phone' ? 'ltr' : 'auto'} inputMode={key === 'phone' ? 'tel' : undefined}
               required={key !== 'relationship'} maxLength={key === 'phone' ? 35 : key === 'name' ? 80 : 40}
               onChange={event => set('emergencyContacts', draft.emergencyContacts.map((item, i) =>
                 index === i ? { ...item, [key]: event.target.value } : item))}/>
@@ -155,6 +161,7 @@ function DetailsForm({ labels, online, busy, close, onSaved }: {
       </fieldset>
       {(['primaryPhysician', 'primaryPhysicianPhone'] as const).map(key => <label key={key}>{labels[key]}
         <input className="input" value={draft[key]} type={key === 'primaryPhysicianPhone' ? 'tel' : 'text'}
+          dir={key === 'primaryPhysicianPhone' ? 'ltr' : 'auto'} inputMode={key === 'primaryPhysicianPhone' ? 'tel' : undefined}
           maxLength={key === 'primaryPhysicianPhone' ? 35 : 80} onChange={event => set(key, event.target.value)}/>
       </label>)}
     </fieldset>

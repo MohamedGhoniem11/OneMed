@@ -8,6 +8,7 @@ import { DoctorPrescriptionPage } from './DoctorPrescriptionPage';
 const api = vi.hoisted(() => ({
   listPrescriptions: vi.fn(), listPrescribingRecipients: vi.fn(), createManualPrescription: vi.fn(),
   extractPrescription: vi.fn(), createPrescription: vi.fn(), confirmPrescription: vi.fn(),
+  getSavedPrescriptionDraft: vi.fn(), discardSavedPrescriptionDraft: vi.fn(),
 }));
 vi.mock('../../api/client', () => api);
 
@@ -79,6 +80,56 @@ describe('Doctor prescription workspace', () => {
     await setField('Frequency', sampleMedicine.frequency);
     await setField('Duration', sampleMedicine.duration);
   }
+
+  it('reviews the exact saved draft and never creates a replacement', async () => {
+    const first: Prescription = { ...result, id: 'first-draft', status: 'pending', extractionStatus: 'extracted',
+      patientName: 'First synthetic patient', medicines: [{ ...sampleMedicine, name: 'First sample' }] };
+    const selected: Prescription = { ...first, id: 'selected-draft', patientName: 'Second synthetic patient', medicines: [sampleMedicine] };
+    api.listPrescriptions.mockResolvedValue({ prescriptions: [first, selected], nextCursor: null });
+    api.getSavedPrescriptionDraft.mockResolvedValue(selected);
+    api.confirmPrescription.mockResolvedValue({ ...result, id: selected.id });
+    await render();
+    const selectedCard = [...host.querySelectorAll('.rx-card')].find(card => card.textContent?.includes('Second synthetic patient'))!;
+    await click('Review', selectedCard);
+    expect(api.getSavedPrescriptionDraft).toHaveBeenCalledExactlyOnceWith(selected.id, expect.any(AbortSignal));
+    expect(host.textContent).toContain('Second synthetic patient');
+    expect(host.textContent).not.toContain('First sample');
+    expect(host.querySelector('input[type="file"]')).toBeNull();
+    expect(button('Confirm and publish prescription')?.disabled).toBe(true);
+    await setField('Dosage', 'Reviewed fixture amount');
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await click('Confirm and publish prescription');
+    expect(api.confirmPrescription).toHaveBeenCalledExactlyOnceWith(selected.id, [{ ...sampleMedicine, dosage: 'Reviewed fixture amount' }]);
+    expect(api.createPrescription).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Prescription published');
+  });
+
+  it('opens a deep-linked draft and discards it only after explicit confirmation', async () => {
+    const draft: Prescription = { ...result, id: 'linked-draft', status: 'pending', extractionStatus: 'extracted' };
+    api.getSavedPrescriptionDraft.mockResolvedValue(draft);
+    api.discardSavedPrescriptionDraft.mockResolvedValue({ id: draft.id, status: 'discarded' });
+    const close = vi.fn();
+    await act(async () => root.render(<DoctorPrescriptionPage draftId={draft.id} onDraftChange={close}/>));
+    await click('Discard draft');
+    expect(api.discardSavedPrescriptionDraft).not.toHaveBeenCalled();
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Discard this unpublished draft?');
+    await click('Cancel', dialog);
+    expect(api.discardSavedPrescriptionDraft).not.toHaveBeenCalled();
+    await click('Discard draft');
+    await click('Discard draft', host.querySelector('[role="dialog"]')!);
+    expect(api.discardSavedPrescriptionDraft).toHaveBeenCalledExactlyOnceWith(draft.id);
+    expect(close).toHaveBeenCalledExactlyOnceWith(null);
+    expect(api.confirmPrescription).not.toHaveBeenCalled();
+  });
+
+  it('does not make a write when a stale deep link cannot be loaded', async () => {
+    api.getSavedPrescriptionDraft.mockRejectedValue({ status: 404 });
+    await act(async () => root.render(<DoctorPrescriptionPage draftId="missing-draft"/>));
+    expect(host.textContent).toContain('This draft is no longer available');
+    expect(button('Confirm and publish prescription')).toBeUndefined();
+    expect(button('Discard draft')).toBeUndefined();
+  });
 
   it('validates medicine fields and publishes only after explicit review, with no pharmacy input', async () => {
     api.createManualPrescription.mockResolvedValue(result);

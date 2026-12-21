@@ -5,7 +5,7 @@ import { appendAudit } from "../services/audit.service.js";
 import { effectiveOrganizationStatus } from "../services/organization-policy.service.js";
 import { onlyFields } from "../schemas/organization.schema.js";
 import {
-  createOrganization, listOrganizations, getOrganization, organizationView, editOrganization,
+  createOrganization, listOrganizations, searchOrganizations, getOrganization, organizationView, editOrganization,
   editOrganizationPermissions, setOrganizationStatus,
 } from "../services/organization.service.js";
 
@@ -26,6 +26,11 @@ const orgAudit = (req, action, row, type, metadata) => appendAudit({
 
 router.get("/organizations", reply(async (req) => {
   const page = await listOrganizations(req.query);
+  await orgAudit(req, "organization_registry_viewed");
+  return page;
+}));
+router.post("/organizations/search", reply(async (req) => {
+  const page = await searchOrganizations(req.body);
   await orgAudit(req, "organization_registry_viewed");
   return page;
 }));

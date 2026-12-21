@@ -261,6 +261,44 @@ describe('Plan 07: public Emergency Medical ID', () => {
     expect(speak.mock.calls.map(([utterance]) => utterance.text)).toEqual(['General instruction']);
   });
 
+  it.each([
+    ['en', 'Ask AI', 'What does their current medication do?', 'General medicine information', 'Metformin'],
+    ['ar', 'اسأل الذكاء الاصطناعي', 'الدواء الحالي بيعمل إيه؟', 'معلومات عامة عن الدواء', 'ميتفورمين'],
+  ] as const)('renders a trusted medicine source without speaking the card-based answer (%s)', async (locale, mode, prompt, answer, label) => {
+    const {speak} = stubLocalSpeech([{lang:'ar-EG',localService:true},{lang:'en-US',localService:true}]);
+    await act(async () => setLang(locale));
+    api.emergencyProfile.mockResolvedValue({visible:{}, settings:{aiChatbotEnabled:true}});
+    api.emergencyChat.mockResolvedValue({
+      text:answer, scope:'emergency_profile', language:locale, sources:['NHS: ' + label],
+      references:[
+        {source:'NHS', title:label, url:'https://www.nhs.uk/medicines/metformin/'},
+        {source:'NHS', title:'Do not link invented external source', url:'https://www.nhs.uk.example.invalid/medicines/a/'},
+        {source:'NHS', title:'Do not link token', url:'https://www.nhs.uk/medicines/a/?emergencyToken=x'},
+        {source:'NHS', title:'Do not link untrusted protocol', url:'javascript:alert(1)'},
+      ],
+    });
+    await renderPage('/nfc/health-chat-fixture');
+    await act(async () => host.querySelector<HTMLButtonElement>('button.medical-id__assistant')!.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    await clickButton(dialog, mode);
+    const input = dialog.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, prompt);
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+    });
+    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})));
+    expect(api.emergencyChat).toHaveBeenCalledWith('health-chat-fixture', prompt, locale);
+    expect(dialog.textContent).toContain(answer);
+    const source = dialog.querySelector('[role="log"] a');
+    expect(source?.textContent).toContain(label);
+    expect(source?.getAttribute('href')).toBe('https://www.nhs.uk/medicines/metformin/');
+    expect(source?.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(source?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(dialog.querySelectorAll('[role="log"] a')).toHaveLength(1);
+    expect(dialog.querySelector('[role="log"] .medical-id-page__speech')).toBeNull();
+    expect(speak).not.toHaveBeenCalled();
+  });
+
   it('uses the identical preview content without number links or an active assistant', async () => {
     await act(async () => root.render(<>
       <EmergencyDetails preview emergencyNumber="123" visible={{

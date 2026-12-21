@@ -95,4 +95,39 @@ describe("patient-owned Emergency Studio", () => {
     expect((await api.get("/api/emergency/" + qr.token).expect(200)).body.visible).toEqual({});
     expect((await store.get("patients", id)).emergencyPrivacy).toEqual({ showBloodType: true });
   });
+
+  it("keeps the authoritative contact list and ignores the legacy contact after all are removed", async () => {
+    const id = "studio-authoritative-contact";
+    const auth = await fixture(id);
+    await store.update("patients", id, { emergencyContact: { name: "Legacy fixture", phone: "01012345670" } });
+    const contacts = [{ name: "Synthetic first contact", phone: "01012345675" },
+      { name: "Synthetic second contact", phone: "01012345676" }];
+    const path = "/api/emergency/mine/details";
+    await api.patch(path).set(auth).send({ emergencyContacts: contacts }).expect(200);
+    const privateDetails = await api.get(path).set(auth).expect(200);
+    expect(privateDetails.body.emergencyContacts).toMatchObject(contacts);
+    expect((await api.get("/api/patients/me").set(auth).expect(200)).body.emergencyContact).toEqual(contacts[0]);
+    await api.patch(path).set(auth).send({ emergencyContacts: [] }).expect(200);
+    expect((await api.get("/api/patients/me").set(auth).expect(200)).body.emergencyContact).toBeNull();
+  });
+
+  it("edits or clears only the owner's string allergies and never shares structured findings", async () => {
+    const id = "studio-allergy-provenance";
+    const auth = await fixture(id);
+    const privatePath = "/api/emergency/mine/details";
+    const recorded = { name: "Synthetic locked finding", severity: "critical", sourceRef: "recorded-only" };
+    await store.update("patients", id, { allergies: [recorded, "Synthetic editable allergy"], emergencyPrivacy: { showAllergies: true } });
+    const qr = (await api.post("/api/emergency/qr").set(auth).expect(200)).body;
+    const publicPath = "/api/emergency/" + qr.token;
+    const studio = await api.get(privatePath).set(auth).expect(200);
+    expect(studio.body.allergies).toEqual(["Synthetic editable allergy"]);
+    await api.patch(privatePath).set(auth).send({ allergies: [] }).expect(200);
+    expect((await store.get("patients", id)).allergies).toEqual([recorded]);
+    expect((await api.get(publicPath).expect(200)).body.visible.allergies).toEqual([]);
+    await api.patch("/api/patients/me").set(auth).send({ allergies: ["Synthetic replacement label"] }).expect(200);
+    expect((await store.get("patients", id)).allergies).toEqual(["Synthetic replacement label", recorded]);
+    expect((await api.get(publicPath).expect(200)).body.visible.allergies).toEqual(["Synthetic replacement label"]);
+    const invalid = await api.patch("/api/patients/me").set(auth).send({ allergies: [recorded] });
+    expect(invalid.status).toBe(400);
+  });
 });

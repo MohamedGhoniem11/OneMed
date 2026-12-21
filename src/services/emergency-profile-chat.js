@@ -1,6 +1,7 @@
 // Explicit read-back of this capability's public Emergency ID, never a chart query.
 // This module accepts only the public projection; it has no store, AI or network dependency.
 import { normalizeAssistantText } from "./ai-policy.service.js";
+import { sharedHealthTerm } from "./emergency-profile-health.js";
 
 function normalize(value) {
   return normalizeAssistantText(value).replace(/[’']/g, "'").replace(/\bwhat's\b/g, "what is")
@@ -17,6 +18,10 @@ const aliases = {
 };
 const exact = new Map(Object.entries(aliases).flatMap(([field, words]) =>
   words.map((word) => [normalize(word), field])));
+const egyptian = new Map(Object.entries({
+  allergies: ["عنده حساسية؟", "عندها حساسية؟", "هو عنده حساسية", "هي عندها حساسية", "إيه اللي عنده حساسية منه", "إيه اللي عندها حساسية منه", "الحساسية عنده إيه", "الحساسية عندها إيه"],
+  medications: ["بياخد إيه", "بتاخد إيه", "بياخد أدوية إيه", "بتاخد أدوية إيه", "بياخد دوا إيه", "بتاخد دوا إيه", "إيه الأدوية اللي بياخدها", "إيه الأدوية اللي بتاخدها", "أدويته الحالية", "أدويتها الحالية"],
+}).flatMap(([field, phrases]) => phrases.map(phrase => [normalize(phrase), field])));
 
 // Egyptian Arabic puts "what?" on either side of the noun and can attach the
 // patient pronoun to "blood" or "type". Match the entire remaining noun phrase;
@@ -38,6 +43,7 @@ export function emergencyProfileField(message) {
   const q = normalize(message);
   if (!q || q.length > 180) return null;
   if (isArabicBloodGroupQuestion(q)) return "bloodGroup";
+  if (egyptian.has(q)) return egyptian.get(q);
   const en = q.replace(/^(?:please\s+)?(?:what (?:is|are)|which (?:is|are)|who (?:is|are)|tell me|show(?: me)?|list|does (?:this patient|he|she) have(?: any)?|do they have(?: any)?)\s+/u, "")
     .replace(/^(?:(?:this|the) (?:patient|person)'s|their|his|her|the)\s+/u, "")
     .replace(/ (?:on (?:this|the) (?:emergency (?:id|page)|medical id)|for this patient)$/u, "");
@@ -81,21 +87,10 @@ const nouns = {
 // Free-text notes, patient-written directions, doses and unfamiliar phrases
 // are not chat instructions. Only known simple labels may be quoted as data;
 // other entries remain available exactly as shared in the existing ID card.
-const quotable = new Map(Object.entries({
-  allergies: [
-    "Penicillin", "Penicillins", "Latex", "Peanut", "Peanuts", "Tree nuts", "Nuts", "Pollen",
-    "Egg", "Eggs", "Milk", "Shellfish", "Fish", "Dust", "Bee stings", "Aspirin", "Sulfa",
-    "البنسلين", "بنسلين", "اللاتكس", "الفول السوداني", "المكسرات", "حبوب اللقاح", "البيض", "الحليب", "الأسماك", "الأسبرين",
-  ],
-  chronicConditions: [
-    "Asthma", "Diabetes", "Type 1 diabetes", "Type 2 diabetes", "Hypertension", "Epilepsy", "COPD",
-    "الربو", "السكري", "ضغط الدم المرتفع", "ارتفاع ضغط الدم", "الصرع",
-  ],
-  medications: [
-    "Salbutamol", "Albuterol", "Metformin", "Insulin", "Aspirin", "Paracetamol", "Levetiracetam",
-    "سالبوتامول", "ألبوتيرول", "ميتفورمين", "أنسولين", "إنسولين", "أسبرين", "باراسيتامول",
-  ],
-}).map(([field, values]) => [field, new Set(values.map((v) => v.toLocaleLowerCase()))]));
+const quotable = new Set([
+  "Asthma", "Diabetes", "Type 1 diabetes", "Type 2 diabetes", "Hypertension", "Epilepsy", "COPD",
+  "الربو", "السكري", "ضغط الدم المرتفع", "ارتفاع ضغط الدم", "الصرع",
+].map(value => value.toLowerCase()));
 
 export function emergencyProfileReply(field, visible, language) {
   const ar = language === "ar", label = nouns[field][ar ? 1 : 0], value = visible[field];
@@ -108,8 +103,9 @@ export function emergencyProfileReply(field, visible, language) {
       : `Blood type shared on this Emergency ID: ${value}. This entry is not a lab confirmation for transfusion.`;
   } else if (field === "initials" && value) {
     text = ar ? `الأحرف الأولى المعروضة في هذه البطاقة: ${value}.` : `Initials shared on this Emergency ID: ${value}.`;
-  } else if (quotable.has(field) && Array.isArray(value) && value.length) {
-    const labels = value.filter((v) => typeof v === "string" && quotable.get(field).has(v.toLocaleLowerCase()));
+  } else if (["allergies", "medications", "chronicConditions"].includes(field) && Array.isArray(value) && value.length) {
+    const labels = value.filter((v) => typeof v === "string" && (field === "chronicConditions"
+      ? quotable.has(v.toLowerCase()) : sharedHealthTerm(field, v)));
     const other = value.length - labels.length;
     const listed = labels.map((v) => ar ? `«${v}»` : `“${v}”`).join(ar ? "، " : ", ");
     const count = new Intl.NumberFormat(ar ? "ar-EG" : "en").format(value.length);

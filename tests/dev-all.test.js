@@ -84,15 +84,15 @@ describe("development profiles", () => {
     const env=showcaseEnvironment(parent,work,selected);
     expect(env).toMatchObject({DOTENV_CONFIG_PATH:devNull,LOCAL_DATA_DIR:path.join(work,"data"),UPLOAD_DIR:path.join(work,"uploads"),
       BACKUP_DIR:path.join(work,"backups"),PERSISTENCE:"local",AUTH_PROVIDER:"local",STORAGE_DRIVER:"local",MFA_ENABLED:"false",AUTH_OTP_DEV_DELIVERY:"false",
-      FIREBASE_PHONE_AUTH:"false",RATE_LIMIT_DISABLED:"false",ONEMED_SHOWCASE:"1",HOST:"127.0.0.1",PORT:"13001",AUTH_COOKIE_NAME:"onemed_showcase_v3",
+      FIREBASE_PHONE_AUTH:"false",RATE_LIMIT_DISABLED:"false",ONEMED_SHOWCASE:"1",HOST:"127.0.0.1",PORT:"13001",AUTH_COOKIE_NAME:"onemed_showcase_v4",
       CORS_ORIGINS:"http://127.0.0.1:15174,http://localhost:15174",PUBLIC_BASE_URL:"http://127.0.0.1:15174",
       GOOGLE_APPLICATION_CREDENTIALS:path.join(work,".no-service-account")});
     for (const key of ["GEMINI_API_KEY","FIREBASE_API_KEY","FIREBASE_SERVICE_ACCOUNT_JSON","FIREBASE_PROJECT_ID","AUTH_JWT_SECRET","UPLOAD_ENCRYPTION_KEY","NODE_OPTIONS"]) expect(env).not.toHaveProperty(key);
     expect(browserEnvironment(parent,selected)).toEqual({NODE_ENV:"development",ONEMED_UI_PROFILE:"demo",VITE_API_MODE:"api",VITE_API_URL:"/api"});
   });
   it("filters cross-profile cookies even on the same host, keeps other CLI input out of URLs", () => {
-    const all = "onemed_rt=one; onemed_showcase_v3=two; other=three";
-    expect(ownCookie(all,"onemed_showcase_v3")).toBe("onemed_showcase_v3=two");
+    const all = "onemed_rt=one; onemed_showcase_v3=old; onemed_showcase_v4=two; other=three";
+    expect(ownCookie(all,"onemed_showcase_v4")).toBe("onemed_showcase_v4=two");
     expect(ownCookie(all,"onemed_rt")).toBe("onemed_rt=one");
     expect(ownCookie("other=three","onemed_rt")).toBe("");
     expect(() => parseArgs(["--web-port","https://example.invalid"])).toThrow();
@@ -130,7 +130,7 @@ describe("showcase ownership", () => {
     const root=scratch();
     expect(usesShowcaseLocation({LOCAL_DATA_DIR:"data"},root)).toBe(false);
     expect(usesShowcaseLocation({BACKUP_DIR:"data/showcase-v2/data"},root)).toBe(true);
-    for (const version of [2, 3]) {
+    for (const version of [2, 3, 4]) {
       expect(() => plan({...complete, LOCAL_DATA_DIR:"data/showcase-v" + version + "/data"})).toThrow(/reserved showcase/);
       expect(plan({...complete, AUTH_COOKIE_NAME:"onemed_showcase_v" + version}).problems).toContain("AUTH_COOKIE_NAME");
     }

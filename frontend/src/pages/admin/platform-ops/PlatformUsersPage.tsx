@@ -10,6 +10,7 @@ import { AccountFilterForm, AccountRow } from './AccountList';
 import { AccountConfirmation, AccountDetails, OrganizationAssignment, statusGate, type AccountCommand } from './AccountDialogs';
 import { useOpsCopy } from './copy';
 import { useOpsCursor, useOpsRead } from './useOpsRead';
+import { StaffRegistrationPanel } from './StaffRegistrationPanel';
 
 type Dialog = { kind: 'detail' | 'assign'; account: Account }
   | { kind: 'confirm'; account: Account; command: AccountCommand }
@@ -88,6 +89,7 @@ function Accounts({ viewer }: { viewer: string }) {
     }
   };
   return <AdminPage sheetDialogs title={w.usersTitle} description={w.usersDescription}>
+    <StaffRegistrationPanel />
     <AccountFilterForm draft={draft} onChange={setDraft} onSubmit={event => {
       event.preventDefault();
       paging.reset();

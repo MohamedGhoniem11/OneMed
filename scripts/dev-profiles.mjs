@@ -6,9 +6,10 @@ import { fileURLToPath } from "node:url";
 import { parse } from "dotenv";
 import { profileEnv } from "./dev-password-only.mjs";
 import { usesShowcaseLocation } from "./showcase-workspace.mjs";
+import { SHOWCASE_COOKIE } from "./fixtures/showcase-version.mjs";
 
 export const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-export const DEMO_COOKIE = "onemed_showcase_v3";
+export { SHOWCASE_COOKIE as DEMO_COOKIE };
 const osKey = /^(?:path|systemroot|windir|comspec|temp|tmp|tmpdir|home|userprofile|appdata|localappdata|lang|lc_[a-z]+)$/i;
 const osEnv = raw => Object.fromEntries(Object.entries(raw).filter(([key]) => osKey.test(key)));
 const apiKeys = new Set(`
@@ -109,7 +110,7 @@ export function showcaseEnvironment(parent, work, plan) {
   // synthetic files after restarts. Never inherit another store's signing keys.
   delete env.AUTH_JWT_SECRET;
   delete env.UPLOAD_ENCRYPTION_KEY;
-  return { ...env, AUTH_COOKIE_NAME: DEMO_COOKIE, DOTENV_CONFIG_PATH: devNull,
+  return { ...env, AUTH_COOKIE_NAME: SHOWCASE_COOKIE, DOTENV_CONFIG_PATH: devNull,
     ONEMED_SHOWCASE: "1", CORS_ORIGINS: origins.join(","), PUBLIC_BASE_URL: origins[0] };
 }
 export function browserEnvironment(parent, plan) {

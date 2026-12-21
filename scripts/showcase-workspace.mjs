@@ -3,12 +3,13 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SHOWCASE_DIRECTORY, SHOWCASE_VERSION } from "./fixtures/showcase-version.mjs";
+import { refreshShowcaseLabels } from "./showcase-label-refresh.mjs";
 const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-export const markerName = ".onemed-showcase-v3";
-export const markerText = "OneMed synthetic showcase v3\n";
+export const markerName = ".onemed-" + SHOWCASE_DIRECTORY;
+export const markerText = "OneMed synthetic showcase v" + SHOWCASE_VERSION + "\n";
 const lockName = ".onemed-showcase-running";
-const reserved = "showcase-v3";
 const unsafe = message => Error(message + " The existing data was not reset; try --temporary for a fresh showcase.");
 function directory(target) {
   try { mkdirSync(target, { mode: 0o700 }); } catch (e) { if (e.code !== "EEXIST") throw e; }
@@ -28,7 +29,7 @@ export function newShowcaseLocation(temporary) {
   }
   const parent = path.join(realpathSync(projectRoot), "data");
   directory(parent);
-  const work = path.join(parent, reserved);
+  const work = path.join(parent, SHOWCASE_DIRECTORY);
   directory(work);
   return { work, temporary: false, parent };
 }
@@ -48,7 +49,7 @@ export function usesShowcaseLocation(env, root = projectRoot) {
   };
   // Older generations remain private even after the launcher stops using them.
   const dataRoot = path.join(realpathSync(root), "data");
-  const reservedPaths = [reserved, "showcase-v2"].map(name => path.join(dataRoot, name));
+  const reservedPaths = ["showcase-v2", "showcase-v3", SHOWCASE_DIRECTORY].map(name => path.join(dataRoot, name));
   return ["LOCAL_DATA_DIR", "UPLOAD_DIR", "BACKUP_DIR"].some(k => {
     if (!env[k]?.trim()) return false;
     const target = path.resolve(root, env[k].trim());
@@ -82,6 +83,10 @@ export function acquireShowcase(location) {
   catch { throw unsafe("The showcase workspace is already in use or cannot be locked."); }
   return {
     initialized,
+    refreshLabels() {
+      if (!initialized || lstatSync(lock).isSymbolicLink() || readFileSync(lock, "utf8") !== nonce) throw unsafe("The initialized showcase lease could not be verified.");
+      return refreshShowcaseLabels(path.join(work, "data"));
+    },
     markReady() {
       const db = path.join(work, "data", "local-db.json");
       if (!existsSync(db) || !lstatSync(db).isFile() || lstatSync(db).isSymbolicLink()) throw unsafe("The new synthetic store was not created.");

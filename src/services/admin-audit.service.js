@@ -6,7 +6,7 @@ export const SECURITY_CLASSES = new Set([
 const accountChanges = new Set(["user_activated", "user_deactivated", "user_deleted", "user_role_changed",
   "login_pin_enabled", "login_pin_changed", "login_pin_disabled",
   "password_reset_issued", "password_reset_completed", "organization_admin_assigned", "account_invite_issued", "account_invite_accepted"]);
-const mfaChanges = new Set(["staff_passkey_enrolled", "mfa_enabled", "mfa_setup_started", "mfa_setup_required", "login_mfa_challenge"]);
+const mfaChanges = new Set(["authenticator_policy_changed", "staff_passkey_enrolled", "mfa_enabled", "mfa_setup_started", "mfa_setup_required", "login_mfa_challenge"]);
 
 function categoryFor(row) {
   const code = row.metadata?.method ? row.metadata.status : null;

@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ORIGIN, OTHER_ORIGIN, STAFF } from './fixture.mjs';
+import { ORIGIN, OTHER_ORIGIN, STAFF, POLICY_ADMIN } from './fixture.mjs';
 
 if (!process.send) throw new Error('This fixture must be started by the isolated Playwright suite.');
 const root = realpathSync(tmpdir());
@@ -45,6 +45,12 @@ await getStore().set('users', STAFF.id, {
 });
 await getStore().set('doctors', STAFF.id, {
   id: STAFF.id, userId: STAFF.id, specialty: 'Family medicine', active: true, verified: true,
+});
+
+await getIdp().createUser({ uid: POLICY_ADMIN.id, displayName: POLICY_ADMIN.name, email: POLICY_ADMIN.email, password: POLICY_ADMIN.password });
+await getIdp().setCustomUserClaims(POLICY_ADMIN.id, { role: 'admin' });
+await getStore().set('users', POLICY_ADMIN.id, {
+  name: POLICY_ADMIN.name, email: POLICY_ADMIN.email, role: 'admin', status: 'active',
 });
 
 const vite = await createServer({

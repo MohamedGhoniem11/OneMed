@@ -1,0 +1,37 @@
+import { test, expect } from './fixtures';
+import { SYNTHETIC } from '../../scripts/seed.mjs';
+import { login } from './admin-fixtures';
+import { releaseLabActors } from './care-journey-seed.mjs';
+test('lab can withdraw its unpublished draft, reload and return it to review without publication', async({page},info)=>{
+  test.setTimeout(75_000);
+  const author=SYNTHETIC.users.find((s:{uid:string})=>s.uid==='user_lab_staff'), subject=releaseLabActors[info.project.name];
+  expect(author&&subject).toBeTruthy();const title='Synthetic draft lifecycle '+info.project.name;
+  await login(page,author,'/app/lab');
+  const tab=page.getByRole('tabpanel');
+  const patientPicker=tab.getByLabel('Patient',{exact:true});
+  await patientPicker.selectOption({label:subject.name});
+  await tab.getByLabel('Browse Files',{exact:true}).setInputFiles({name:'stale-file.json',mimeType:'application/json',buffer:Buffer.from('[]')});
+  await patientPicker.selectOption('');
+  await patientPicker.selectOption({label:subject.name});
+  await expect(tab.getByLabel('Browse Files',{exact:true})).toHaveValue('');
+  await expect(tab.getByRole('button',{name:'Upload',exact:true})).toBeDisabled();
+  await tab.getByLabel('Browse Files',{exact:true}).setInputFiles({name:'held-lab.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({type:'lab',title,observedAt:'2024-04-14',values:[{name:'Synthetic marker',value:4,unit:'mg/L'}]}))});
+  await tab.getByRole('button',{name:'Upload',exact:true}).click();
+  await expect(page.getByRole('tab',{name:/Data Verification/i})).toHaveAttribute('aria-selected','true');
+  await page.getByRole('tab',{name:'Upload',exact:true}).click();
+  const item=tab.getByRole('listitem').filter({hasText:title});
+  await item.getByRole('button',{name:'Withdraw draft'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click();
+  await expect(item).toBeVisible();
+  await item.getByRole('button',{name:'Withdraw draft'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Withdraw draft'}).click();
+  await expect(tab.getByText('Draft withdrawn.',{exact:true})).toBeVisible();
+  await expect(item).toHaveCount(0);
+  await page.reload();
+  await tab.getByRole('button',{name:'My withdrawn drafts'}).click();
+  await item.getByRole('button',{name:'Return to review'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Return to review'}).click();
+  await expect(tab.getByText('Draft returned to review.',{exact:true})).toBeVisible();
+  await expect(item.getByRole('button',{name:'Withdraw draft'})).toBeVisible();
+});

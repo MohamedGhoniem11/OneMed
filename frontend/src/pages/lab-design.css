@@ -58,7 +58,8 @@
 .lab-archive-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); }
 .lab-archive-filters .field { margin: 0; }
 .lab-records-table td { overflow-wrap: anywhere; vertical-align: middle; }
-.lab-records-table td:last-child .btn { white-space: nowrap; inline-size: max-content; }
+.lab-record-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); min-inline-size: 0; }
+.lab-records-table td:last-child .btn { white-space: normal; inline-size: max-content; max-inline-size: 100%; }
 .lab-records-table td:nth-last-child(2) > .badge { justify-self: start; }
 .lab-records-table .lab-record-values { margin: 0; padding: 0; list-style: none; }
 .lab-records-table .lab-record-values li + li { margin-block-start: var(--space-1); }

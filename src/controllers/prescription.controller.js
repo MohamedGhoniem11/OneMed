@@ -55,6 +55,33 @@ export const createManual = writeResponse(201, "prescription_created",
 export const confirm = writeResponse(200, "prescription_confirmed",
   (req, options) => service.confirm(req.params.id, req.user.uid, req.body, options));
 
+function draftInput(req) {
+  if (Object.keys(req.query || {}).length || (req.body !== undefined &&
+      (!req.body || typeof req.body !== "object" || Array.isArray(req.body) || Object.keys(req.body).length))) {
+    throw httpError(400, "Unexpected prescription draft input");
+  }
+  return req.affiliation?.institutionId || null;
+}
+
+export async function getDraft(req, res, next) {
+  try {
+    const institutionId = draftInput(req);
+    const row = await service.getById(req.params.id);
+    res.json(await service.viewDraft(row, req.user.uid, institutionId));
+  } catch (error) { next(error); }
+}
+
+export async function discardDraft(req, res, next) {
+  try {
+    const institutionId = draftInput(req);
+    const row = await service.discardDraft(req.params.id, req.user.uid, { institutionId, sessionId: req.session.id });
+    req.patientId = row.patientId;
+    await auditRequest(req, { action: "prescription_draft_discarded", resourceType: "prescription",
+      resourceId: row.id, patientId: row.patientId }).catch(() => console.error("[audit] prescription discard event failed"));
+    res.json({ id: row.id, status: row.status });
+  } catch (error) { next(error); }
+}
+
 export async function listForPatient(req, res, next) {
   try {
     const patientId = req.params.patientId;
@@ -82,7 +109,8 @@ export async function list(req, res, next) {
     if (doctorId && patientId) await service.requirePrescriptionConsent(patientId, doctorId);
     else if (doctorId) allowedPatients = await service.authorizedPrescriptionPatients(doctorId);
     res.json(await service.list({
-      doctorId, patientId, publishedOnly: isPatient, allowedPatients, limit, startAfter: req.query.startAfter,
+      doctorId, patientId, publishedOnly: isPatient, allowedPatients,
+      institutionId: req.affiliation?.institutionId || null, limit, startAfter: req.query.startAfter,
     }));
   } catch (err) {
     next(err);
@@ -92,13 +120,16 @@ export async function list(req, res, next) {
 export async function getOne(req, res, next) {
   try {
     const prescription = await service.getById(req.params.id);
-    if (!prescription) throw httpError(404, "Prescription not found");
+    if (!prescription || service.isDiscardedPrescription(prescription)) throw httpError(404, "Prescription not found");
 
     if (req.user.role === "patient") {
       if (prescription.patientId !== req.user.uid || !service.isPublishedPrescription(prescription)) {
         throw httpError(404, "Prescription not found");
       }
     } else {
+      if (prescription.status === "pending") {
+        return res.json(await service.viewDraft(prescription, req.user.uid, req.affiliation?.institutionId || null));
+      }
       await service.requirePrescriptionConsent(prescription.patientId, req.user.uid);
       if (prescription.doctorId !== req.user.uid && !service.isPublishedPrescription(prescription)) {
         throw httpError(404, "Prescription not found");

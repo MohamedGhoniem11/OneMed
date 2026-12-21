@@ -4,27 +4,28 @@ export type Lang = 'en' | 'ar';
 export interface EmergencyContact { name: string; relationship: string; phone: string }
 export interface User {
   uid: string; name: string; nameEn?: string; nameAr?: string; email: string; role: Role; phone: string;
-  institutionId?: string; emergencyContact?: EmergencyContact;
+  workTitle?: string; institutionId?: string; emergencyContact?: EmergencyContact;
   mfaEnabled?: boolean; status?: string; createdAt?: string;
 }
 export interface Patient {
   id: string; userId: string; nationalId: string; name: string; dateOfBirth: string;
   gender: 'male' | 'female'; bloodGroup?: string; phone: string; address: string;
-  city: string; allergies: string[]; chronicDiseases: string[];
-  emergencyContact: EmergencyContact; primaryPhysician: string;
+  city: string; allergies: Array<string | { name: string; severity?: string }>; chronicDiseases: string[];
+  activeMedications?: string[];
+  emergencyContact: EmergencyContact | null; primaryPhysician: string;
   primaryPhysicianPhone: string; location?: { lat: number; lng: number };
 }
 export interface LabValue { name: string; value: number; unit: string; referenceLow: number; referenceHigh: number; flag?: 'normal' | 'high' | 'low' }
 export type ExtractionFieldStatus = Partial<Record<'patientName'|'date', 'detected'|'missing'|'uncertain'>>;
 export interface MedicalRecord {
   data?: { fields?: {patientName?:string|null; date?:string|null}; fieldStatus?: ExtractionFieldStatus; dicom?:{patientName?:string;studyDate?:string} };
-  sourceFormat?: string; originalFilename?: string;
+  sourceFormat?: string; originalFilename?: string; mayWithdrawDraft?: boolean; observedAt?: string | null;
   id: string; patientId: string; type: 'lab' | 'imaging' | 'prescription' | 'note' | 'visit' | 'vitals';
   title: string; institution: string; institutionId?: string; date: string;
   summary?: string; details?: string; values?: LabValue[]; confidence?: number;
   status?: 'accessible' | 'needs_review' | 'archived'; modality?: string; lifecycle?: string;
 }
-export interface Medicine { name: string; dosage: string; frequency: string; duration: string; instructions?: string; confidence?: number; needsReview?: boolean }
+export interface Medicine { name: string; dosage: string; frequency: string; duration: string; instructions?: string; notes?: string; confidence?: number; needsReview?: boolean }
 export type OrderStatus = 'received' | 'verifying' | 'preparing' | 'ready' | 'handed_over' | 'completed' | 'cancelled';
 export interface Prescription {
   id: string; doctorId: string; doctorName: string; patientId: string; patientName: string;
@@ -51,7 +52,7 @@ export type PharmacyProfile = Omit<PharmacyDirectoryEntry, 'distanceKm'> & {
   phone: string; location: Coordinates | null;
 };
 export type PharmacyProfilePatch = Partial<Pick<PharmacyProfile, 'address' | 'city' | 'phone' | 'hours'>> & {
-  location?: Coordinates;
+  location?: Coordinates | null;
 };
 
 export type FulfillmentOrder = {

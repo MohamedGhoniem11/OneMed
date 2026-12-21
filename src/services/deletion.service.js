@@ -3,7 +3,7 @@
  * this service owns ordering, resumability, minimal evidence and failure state.
  */
 const PATIENT_ROWS = [
-  "records", "recordDrafts", "medicationCourses", "prescriptions", "pharmacyAssignments", "consents",
+  "records", "recordDrafts", "recordClarifications", "medicationCourses", "prescriptions", "pharmacyAssignments", "consents",
   "hospitalEnrollments", "hospitalCareRelationships", "emergencyQr", "nfcTokens", "connectionTokens", "fulfillmentLinks", "emergencyOverrides",
 ];
 const ACCOUNT_ROWS = ["authSessions", "deviceTokens", "otpChallenges", "notifications"];

@@ -3,12 +3,15 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ApiError, completeAccountLink } from '../../api/client';
 import { Field } from '../../components/ui';
+import { useFacilityCopy } from '../public-ui/facility-copy';
 import { PublicFrame } from '../public-ui/PublicFrame';
 import { dropAccountEntry, getAccountEntry, type CredentialKind } from './account-entry';
 
 export function AccountCredentialPage({ kind }: { kind: CredentialKind }) {
   const { t } = useTranslation();
   const invite = kind === 'invite';
+  const c=useFacilityCopy();
+  const [temporary,setTemporary]=useState('');
   const [token, setToken] = useState(() => getAccountEntry(kind));
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -21,7 +24,7 @@ export function AccountCredentialPage({ kind }: { kind: CredentialKind }) {
 
   useEffect(() => {
     live.current = true;
-    const leave = () => { dropAccountEntry(kind); setToken(null); setPassword(''); setConfirm(''); };
+    const leave = () => { dropAccountEntry(kind); setToken(null); setPassword(''); setConfirm(''); setTemporary(''); };
     window.addEventListener('pagehide', leave);
     return () => { live.current = false; window.removeEventListener('pagehide', leave); };
   }, [kind]);
@@ -32,12 +35,14 @@ export function AccountCredentialPage({ kind }: { kind: CredentialKind }) {
     setToken(null);
     setPassword('');
     setConfirm('');
+    setTemporary('');
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!token || working.current) return;
     setError('');
+    if (invite && temporary && temporary === password) { setError(c.trBad); return; }
     if (password !== confirm) { setError(t('adminPasswordMismatch')); return; }
     if (password.length < 12 || password.length > 100 || new TextEncoder().encode(password).length > 256 || !password.trim()) {
       setError(t('adminPasswordLength'));
@@ -46,7 +51,8 @@ export function AccountCredentialPage({ kind }: { kind: CredentialKind }) {
     working.current = true;
     setBusy(true);
     try {
-      await completeAccountLink(kind, token, password);
+      if (invite && temporary) await completeAccountLink(kind, token, password, temporary);
+      else await completeAccountLink(kind, token, password);
       dropAccountEntry(kind);
       if (live.current) { forget(); setDone(true); }
     } catch (failure) {
@@ -55,7 +61,9 @@ export function AccountCredentialPage({ kind }: { kind: CredentialKind }) {
         forget();
         setError(t('adminCredentialClosed'));
       } else if (failure instanceof ApiError && failure.status === 400) {
-        setError(t('adminPasswordLength'));
+        setError(invite && failure.message.includes('Temporary password required') ? c.trMissing : t('adminPasswordLength'));
+      } else if (invite && failure instanceof ApiError && failure.status === 403) {
+        setTemporary(''); setError(c.trBad);
       } else {
         setError(t('adminCredentialUncertain'));
       }
@@ -77,6 +85,8 @@ export function AccountCredentialPage({ kind }: { kind: CredentialKind }) {
           {done ? <p role="status">{t('adminCredentialSignIn')}</p>
             : token ? <form onSubmit={submit} aria-busy={busy}>
               <p className="muted">{t(invite ? 'adminAcceptInstructions' : 'adminResetInstructions')}</p>
+              {invite && <Field label={c.trUser} hint={c.trUserHint}><input type="password" name="activation-password" className="input" dir="ltr" autoComplete="off"
+                maxLength={100} disabled={busy} value={temporary} onChange={e=>setTemporary(e.target.value)}/></Field>}
               <Field label={t('adminNewPassword')} hint={t('adminPasswordLength')}>
                 <input className="input" type="password" name="new-password" autoComplete="new-password" required
                   minLength={12} maxLength={100} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} />

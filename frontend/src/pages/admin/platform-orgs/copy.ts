@@ -5,19 +5,21 @@ import type { Transition } from './model';
 type Text = {
   title: string; subtitle: string; kinds: Record<OrganizationType, string>; status: Record<OrganizationStatus, string>;
   action: Record<Transition, string>; pendingTitle: string; pendingHelp: string; list: string; listHelp: string;
-  allStatuses: string; statusFilter: string; noPending: string; noOrganizations: string; loading: string;
+  searchLabel: string; searchButton: string; clearSearch: string; readyForReview: string; allStatuses: string; statusFilter: string; noPending: string; noOrganizations: string; loading: string;
   loadError: string; loadingMore: string; more: string; retry: string; cancel: string; refresh: string;
   create: string; edit: string; permissions: string; save: string; savePermissions: string; saved: string;
   managed: string; choose: string; adminSearch: string; find: string; noCandidates: string; selected: string;
   candidateHint: string; createHelp: string; editHelp: string; permissionHelp: string; nothingChanged: string;
   name: string; city: string; address: string; license: string; email: string; phone: string; hours: string;
-  latitude: string; longitude: string; coordinatesHint: string; required: string; coordinates: string; cannotClearLocation: string;
+  latitude: string; longitude: string; coordinatesHint: string; required: string; coordinates: string;
   created: string; unknownDate: string; error: string; conflict: string; started: string; effectsPending: string;
   flags: Record<Flag, [string, string]>; limits: Record<Limit, string>; limitsHint: string; invalidLimits: string;
   impact: Record<Transition, string>; pharmacySuspension: string; blocked: Record<OrganizationType, string>;
 };
 
 const en: Text = {
+  searchLabel: 'Search by name, city or address', searchButton: 'Search organizations', clearSearch: 'Clear search',
+  readyForReview: 'Ready for approval review.',
   title: 'Organizations', subtitle: 'Manage which hospitals, labs and pharmacies can operate in OneMed.',
   kinds: { hospital: 'Hospitals', lab: 'Labs', pharmacy: 'Pharmacies' },
   status: { pending: 'Pending', active: 'Active', suspended: 'Suspended', removed_soft: 'Removed' },
@@ -36,9 +38,8 @@ const en: Text = {
   permissionHelp: 'These settings apply only inside this organization. Changes are recorded in the audit log.',
   nothingChanged: 'No changes to save.', name: 'Organization name', city: 'City', address: 'Business address',
   license: 'License number', email: 'Business email', phone: 'Business phone', hours: 'Operating hours',
-  latitude: 'Business latitude', longitude: 'Business longitude', coordinatesHint: 'Optional. These are the pharmacy’s business coordinates, not an individual’s location.',
+  latitude: 'Business latitude', longitude: 'Business longitude', coordinatesHint: 'Optional. These are the pharmacy’s business coordinates, not an individual’s location. Clear both fields to remove the map pin.',
   required: 'Name, city and address are required.', coordinates: 'Enter a valid latitude and longitude together.',
-  cannotClearLocation: 'This form can update existing coordinates but cannot clear them.',
   created: 'Created', unknownDate: 'Date unavailable', error: 'Could not save the change.',
   conflict: 'The organization or account state may have changed. Review the message and reload before trying again.',
   started: 'Change saved.', effectsPending: 'Some session or notification updates are incomplete. Access rules already reflect the saved status.',
@@ -64,6 +65,8 @@ const en: Text = {
 };
 
 const ar: Text = {
+  searchLabel: 'ابحث بالاسم أو المدينة أو العنوان', searchButton: 'بحث عن المنشآت', clearSearch: 'مسح البحث',
+  readyForReview: 'المنشأة جاهزة لمراجعة طلب الموافقة.',
   title: 'المؤسسات', subtitle: 'إدارة المستشفيات والمختبرات والصيدليات التي تعمل على ون ميد.',
   kinds: { hospital: 'المستشفيات', lab: 'المختبرات', pharmacy: 'الصيدليات' },
   status: { pending: 'قيد المراجعة', active: 'نشطة', suspended: 'موقوفة', removed_soft: 'مستبعدة' },
@@ -82,9 +85,8 @@ const ar: Text = {
   permissionHelp: 'تسري هذه الإعدادات داخل هذه المؤسسة فقط. تُحفظ التغييرات في سجل التدقيق.',
   nothingChanged: 'لا توجد تغييرات للحفظ.', name: 'اسم المؤسسة', city: 'المدينة', address: 'عنوان المؤسسة',
   license: 'رقم الترخيص', email: 'البريد الإلكتروني للمؤسسة', phone: 'هاتف المؤسسة', hours: 'ساعات العمل',
-  latitude: 'دائرة عرض الصيدلية', longitude: 'خط طول الصيدلية', coordinatesHint: 'اختياري. هذه إحداثيات الصيدلية وليست موقع أي شخص.',
+  latitude: 'دائرة عرض الصيدلية', longitude: 'خط طول الصيدلية', coordinatesHint: 'اختياري. هذه إحداثيات الصيدلية وليست موقع أي شخص. احذف الإحداثيين لإزالة الموقع من الخريطة.',
   required: 'الاسم والمدينة والعنوان مطلوبة.', coordinates: 'أدخل دائرة عرض وخط طول صالحين معًا.',
-  cannotClearLocation: 'يمكن تحديث الإحداثيات المحفوظة من هذا النموذج ولكن لا يمكن حذفها منه.',
   created: 'تاريخ الإنشاء', unknownDate: 'التاريخ غير متوفر', error: 'تعذّر حفظ التغيير.',
   conflict: 'ربما تغيرت حالة المؤسسة أو الحساب. راجع الرسالة وحدّث الحالة قبل إعادة المحاولة.',
   started: 'تم حفظ التغيير.', effectsPending: 'لم تكتمل بعض تحديثات الجلسات أو الإشعارات. تطبق قواعد الوصول الحالة المحفوظة بالفعل.',

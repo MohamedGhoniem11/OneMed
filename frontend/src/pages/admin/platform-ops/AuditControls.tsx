@@ -4,6 +4,7 @@ import { ACCOUNT_ROLES, AUDIT_ACTION_OPTIONS, SECURITY_CLASSES, type AuditFilter
 import { useOpsCopy } from './copy';
 
 const ARABIC_ACTIONS: Record<string, string> = {
+  authenticator_policy_changed: 'تغيير سياسة المصادقة متعددة العوامل',
   login_pin_enabled:'تفعيل الرمز السري لتسجيل الدخول', login_pin_changed:'تغيير الرمز السري لتسجيل الدخول',
   login_pin_disabled:'إيقاف الرمز السري لتسجيل الدخول', staff_passkey_enrolled:'تسجيل مفتاح مرور للموظف',
   login_success:'تسجيل دخول ناجح', login_failed:'فشل تسجيل الدخول', logout:'تسجيل الخروج', mfa_enabled:'تفعيل التحقق متعدد العوامل',

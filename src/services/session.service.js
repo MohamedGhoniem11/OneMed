@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 import { getJwtSecret } from "../auth/jwt-secret.js";
-import { idleMinutesForRole, requiresMfa } from "../constants/auth.js";
+import { idleMinutesForRole } from "../constants/auth.js";
+import { MFA_POLICY_REF, MFA_RECORD, policyFor, validMfaSession } from "./mfa-policy.service.js";
 import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
 
@@ -94,25 +95,26 @@ export function verifyPinChallenge(token) {
   return { uid: p.sub, role: p.role, nonce: p.jti, credentialEpoch: p.credentialEpoch ?? null };
 }
 
-export function signMfaToken(user, pinVerified = false) {
-  return signScopedToken(MFA_TYPE, user, "login", { pinVerified });
+export function signMfaToken(user, pinVerified = false, policyRevision = null) {
+  return signScopedToken(MFA_TYPE, user, "login", { jti: crypto.randomUUID(), pinVerified, policyRevision });
 }
 
-export function signMfaSetupToken(user, pinVerified = false) {
-  return signScopedToken(SETUP_TYPE, user, "setup", { pinVerified });
+export function signMfaSetupToken(user, pinVerified = false, policyRevision = null) {
+  return signScopedToken(SETUP_TYPE, user, "setup", { pinVerified, policyRevision });
 }
 
 export function verifyMfaToken(token) {
   const payload = decode(token, MFA_TYPE);
-  return { uid: payload.sub, role: payload.role, stage: payload.stage, credentialEpoch: payload.credentialEpoch ?? null, pinVerified: payload.pinVerified === true };
+  if (typeof payload.jti !== "string") throw httpError(401, "Invalid or expired challenge token");
+  return { nonce: payload.jti, uid: payload.sub, role: payload.role, stage: payload.stage, credentialEpoch: payload.credentialEpoch ?? null, pinVerified: payload.pinVerified === true, policyRevision: payload.policyRevision ?? null };
 }
 
 export function verifyMfaSetupToken(token) {
   const payload = decode(token, SETUP_TYPE);
-  return { uid: payload.sub, role: payload.role, stage: payload.stage, credentialEpoch: payload.credentialEpoch ?? null };
+  return { uid: payload.sub, role: payload.role, stage: payload.stage, credentialEpoch: payload.credentialEpoch ?? null, policyRevision: payload.policyRevision ?? null };
 }
 
-export async function createSession(user, { ip = "", userAgent = "", mfa = false, pinVerified = false, requireCurrentAccount = false } = {}) {
+export async function createSession(user, { ip = "", userAgent = "", mfa = false, mfaPolicyRevision = null, pinVerified = false, requireCurrentAccount = false } = {}) {
   const now = new Date();
   const idleMinutes = idleMinutesForRole(user.role, env);
   const refreshToken = newRefreshToken();
@@ -122,6 +124,7 @@ export async function createSession(user, { ip = "", userAgent = "", mfa = false
     role: user.role,
     email: user.email,
     mfa: Boolean(mfa),
+    mfaPolicyRevision,
     pinVerified: pinVerified === true,
     credentialEpoch: user.credentialEpoch ?? null,
     refreshTokenHash: hashToken(refreshToken),
@@ -137,15 +140,16 @@ export async function createSession(user, { ip = "", userAgent = "", mfa = false
   };
   const created = async () => {
     const id = crypto.randomUUID();
-    const [, session] = await store.patchTogether([[USERS, user.id], [SESSIONS, id]], (current, existing) => {
+    const [, session] = await store.patchTogether([[USERS, user.id], [SESSIONS, id], MFA_POLICY_REF, [MFA_RECORD, user.id]], (current, existing, policy, factor) => {
       const snapshotMatches = ["sessionInvalidBefore", "affiliationChangedAt", "credentialEpoch"]
         .every((field) => (current?.[field] ?? null) === (user[field] ?? null));
       if (!current || current.credentialUpdatePending || current.role !== user.role || existing
           || (current.loginPinEnabled === true && pinVerified !== true)
+          || !validMfaSession(policyFor(policy), current, factor, record)
           || ["inactive", "disabled", "pending_verification"].includes(current.status) || !snapshotMatches) {
         throw httpError(401, GENERIC_INVALID);
       }
-      return [null, record];
+      return [null, record, null, null];
     });
     return session;
   };
@@ -205,18 +209,16 @@ export async function revokeUserSessions(userId, reason = "security", { before }
 }
 
 async function assertCredentialSession(session) {
-  const user = await getStore().get(USERS, session.userId);
+  const store = getStore();
+  const [user, setting] = await Promise.all([store.get(USERS, session.userId), store.get(...MFA_POLICY_REF)]);
   if (user?.credentialUpdatePending || (user?.loginPinEnabled === true && session.pinVerified !== true)
       || (user?.credentialEpoch ?? null) !== (session.credentialEpoch ?? null)) {
     await revokeSession(session.id, "credentials_changed").catch(() => {});
     throw httpError(401, GENERIC_INVALID);
   }
-}
-
-async function requireCurrentMfaPolicy(session) {
-  // When local mode is switched back to MFA, password-only staff sessions must
-  // sign in again before they can use protected routes or rotate their cookie.
-  if (env.mfaEnabled && requiresMfa(session.role) && session.mfa !== true) {
+  const policy = policyFor(setting);
+  const factor = policy.mode === "disabled" || !user?.mfaEnabled ? null : await store.get(MFA_RECORD, session.userId);
+  if (!validMfaSession(policy, user, factor, session)) {
     await revokeSession(session.id, "mfa_required").catch(() => {});
     throw httpError(401, GENERIC_INVALID);
   }
@@ -240,7 +242,6 @@ export async function touchSession(sessionId, userId) {
     throw httpError(401, GENERIC_INVALID);
   }
 
-  await requireCurrentMfaPolicy(session);
   await assertCredentialSession(session);
   const lastUsed = asDate(session.lastUsedAt);
   if (!lastUsed || now.getTime() - lastUsed.getTime() > 60_000) {
@@ -281,7 +282,6 @@ export async function refreshSession(refreshToken, { ip = "", userAgent = "" } =
     throw httpError(401, GENERIC_INVALID);
   }
 
-  await requireCurrentMfaPolicy(session);
   await assertCredentialSession(session);
   const nextToken = newRefreshToken();
   const used = Array.isArray(session.usedTokenHashes) ? session.usedTokenHashes : [];

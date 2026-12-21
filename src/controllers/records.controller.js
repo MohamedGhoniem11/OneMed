@@ -1,3 +1,4 @@
+import { setLabDraftWithdrawal } from "../services/lab-draft-lifecycle.service.js";
 import * as service from "../services/ingestion.service.js";
 import { readEncrypted } from "../services/file-storage.service.js";
 import { auditRequest } from "../services/audit.service.js";
@@ -16,6 +17,10 @@ export const list = send((req) =>
     startAfter: typeof req.query.startAfter === "string" ? req.query.startAfter : undefined,
   }),
 );
+
+export const withdrawnDrafts = send((req, res) => { res.set("Cache-Control", "private, no-store"); return service.pendingReview(req, { withdrawn: true }); });
+export const withdrawDraft = send((req, res) => { res.set("Cache-Control", "private, no-store"); return setLabDraftWithdrawal(req, req.params.id, false); });
+export const restoreDraft = send((req, res) => { res.set("Cache-Control", "private, no-store"); return setLabDraftWithdrawal(req, req.params.id, true); });
 
 export const pending = send((req) => service.pendingReview(req));
 

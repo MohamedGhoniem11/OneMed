@@ -2,15 +2,17 @@ import { Archive, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MedicalRecord } from '../types';
 import { Badge, DataTable, Empty, StatusBadge } from '../components/ui';
+import { clinicalCopy } from './clinical/clinical-source-copy';
 
 type Props = {
   records: MedicalRecord[];
   archived?: boolean;
   patientName: (id: string) => string;
   onAction: (record: MedicalRecord) => void;
+  onOpen?: (record: MedicalRecord) => void;
 };
 
-export function LabRecordsTable({records, archived = false, patientName, onAction}: Props) {
+export function LabRecordsTable({records, archived = false, patientName, onAction, onOpen}: Props) {
   const {t, i18n} = useTranslation();
   const date = new Intl.DateTimeFormat(i18n.language || 'en', {dateStyle:'medium'});
   const number = new Intl.NumberFormat(i18n.language || 'en');
@@ -51,8 +53,11 @@ export function LabRecordsTable({records, archived = false, patientName, onActio
         <td role="cell" data-label={labels.status}>{archived ? <Badge tone="gray">{caption}</Badge> :
           <StatusBadge status={record.status}/>}</td>
         <td role="cell" data-label={labels.action}>
-          <button type="button" className="btn outline" onClick={()=>onAction(record)}>
-            <ActionIcon size={16} aria-hidden="true"/>{action}</button>
+          <div className="lab-record-actions">
+            <button type="button" className="btn outline" onClick={()=>onAction(record)}>
+              <ActionIcon size={16} aria-hidden="true"/>{action}</button>
+            {!archived && onOpen && <button type="button" className="btn outline" onClick={()=>onOpen(record)}>{clinicalCopy(i18n.language).openRecord}</button>}
+          </div>
         </td>
       </tr>;
     })}</tbody>

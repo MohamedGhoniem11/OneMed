@@ -42,7 +42,8 @@ export function PharmacyProfile() {
     if (!initial || !draft || writing.current) return;
     const coordsChanged = draft.lat !== initial.lat || draft.lng !== initial.lng;
     const lat = Number(draft.lat), lng = Number(draft.lng);
-    if (coordsChanged && (!draft.lat.trim() || !draft.lng.trim() ||
+    const clearLocation = !draft.lat.trim() && !draft.lng.trim();
+    if (coordsChanged && !clearLocation && (!draft.lat.trim() || !draft.lng.trim() ||
       !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)) {
       setFeedback('locationError');
       return;
@@ -51,9 +52,9 @@ export function PharmacyProfile() {
     const patch = {
       ...(address !== initial.address ? { address } : {}),
       ...(city !== initial.city ? { city } : {}),
-      ...(phone && phone !== initial.phone ? { phone } : {}),
+      ...(phone !== initial.phone ? { phone } : {}),
       ...(hours !== initial.hours ? { hours } : {}),
-      ...(coordsChanged ? { location: { lat, lng } } : {}),
+      ...(coordsChanged ? { location: clearLocation ? null : { lat, lng } } : {}),
     };
     if (!Object.keys(patch).length) return;
     writing.current = true;
@@ -72,7 +73,7 @@ export function PharmacyProfile() {
     }
   };
   const changed = draft && initial && (draft.address.trim() !== initial.address || draft.city.trim() !== initial.city ||
-    (Boolean(draft.phone.trim()) && draft.phone.trim() !== initial.phone) || draft.hours.trim() !== initial.hours ||
+    draft.phone.trim() !== initial.phone || draft.hours.trim() !== initial.hours ||
     draft.lat !== initial.lat || draft.lng !== initial.lng);
 
   return <div className="pharmacy-workspace pharmacy-profile">
@@ -101,7 +102,7 @@ export function PharmacyProfile() {
           </Field>
           <Field label={t('phoneNumber')} hint={t('pharmacyStaff.phoneHint')}>
             <input className="input" dir="ltr" type="tel" value={draft.phone} onChange={event => edit('phone', event.target.value)}
-              maxLength={24} required={Boolean(initial?.phone)} disabled={busy}/>
+              maxLength={24} disabled={busy}/>
           </Field>
         </Card>
         <Card title={t('gpsHours')}>

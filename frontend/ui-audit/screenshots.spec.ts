@@ -598,7 +598,7 @@ test('capture real OneMed routes with disposable synthetic data', async ({ brows
           { bearer:issued.bearer, ready:/^Emergency Medical ID$/i, action:async page => {
             await page.locator('main a[href="tel:123"]').waitFor();
             if (await page.getByText('Blood type',{exact:true}).count() ||
-              await page.getByRole('heading',{ name:/^Critical allergies$/i }).count() ||
+              await page.getByRole('heading',{ name:/^Shared allergy information$/i }).count() ||
               await page.getByRole('button',{name:/First-Aid AI/i}).count()) throw new Error('Default scope is not minimal.');
           }, keyboardReview:row.id==='emergency-qr' ? async page => {
             const skip = page.getByRole('link',{name:'Skip to main content',exact:true});

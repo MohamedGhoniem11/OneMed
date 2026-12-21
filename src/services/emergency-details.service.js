@@ -3,6 +3,7 @@ import { getStore } from "../store/index.js";
 import { httpError } from "../utils/http-error.js";
 import { validate } from "../utils/schema.js";
 import { normalizePhone } from "../utils/validators.js";
+import { editableAllergies, preserveRecordedAllergies } from "./patient-allergies.js";
 
 const cleanText = (value) => value.normalize("NFC").replace(/\p{C}/gu, "").trim();
 const cleanStored = (value) => typeof value === "string" && value !== "-" ? cleanText(value) : "";
@@ -33,7 +34,8 @@ function privateDetails(patient) {
   return {
     bloodGroup: fields.bloodGroup.enum.includes(patient.bloodGroup) ? patient.bloodGroup : "",
     ...Object.fromEntries(arrays.map((key) => [key, Array.isArray(patient[key])
-      ? [...new Set(patient[key].slice(0, fields[key].max).map(cleanStored).filter(Boolean))] : []])),
+      ? [...new Set((key === "allergies" ? editableAllergies(patient[key]) : patient[key]).slice(0, fields[key].max)
+        .map(cleanStored).filter(Boolean))] : []])),
     emergencyContacts: contacts.slice(0, 5).map((contact) => Object.fromEntries(
       Object.keys(contactFields).map((key) => [key, cleanStored(contact?.[key])])),
     ).filter((contact) => contact.name || contact.phone),
@@ -56,7 +58,9 @@ export async function saveEmergencyDetails(owner, input) {
   for (const key of arrays) if (updates[key]) updates[key] = [...new Set(updates[key])];
   const [patient] = await getStore().patchTogether([[collection, owner]], (current) => {
     if (!current) throw httpError(404, "Patient not found");
-    return [{ ...updates, updatedAt: new Date() }];
+    return [{ ...updates, ...(Object.hasOwn(updates, "allergies") && {
+      allergies: preserveRecordedAllergies(current.allergies, updates.allergies),
+    }), updatedAt: new Date() }];
   });
   return { patient, details: privateDetails(patient), count: keys.length };
 }

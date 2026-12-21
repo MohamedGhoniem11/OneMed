@@ -85,7 +85,7 @@ describe('Emergency Studio', () => {
     expect(switches.every(control => !control.checked)).toBe(true);
     expect(preview().textContent).toContain('Call 123');
     expect(preview().querySelector('a[href^="tel:"]')).toBeNull();
-    await choose('Critical allergies');
+    await choose('Allergy information');
     expect(preview().textContent).not.toContain('Fixture allergy');
     await waitSave();
     expect(mock.patch).toHaveBeenCalledExactlyOnceWith({ showAllergies: true }, expect.any(AbortSignal));
@@ -158,6 +158,7 @@ describe('Emergency Studio', () => {
     expect(mock.details).not.toHaveBeenCalled();
     await click('Edit details');
     expect(host.querySelector('textarea')?.value).toBe('Fixture private allergy');
+    expect(host.querySelector('textarea')?.labels?.[0]?.textContent).toBe('Allergies');
     const blood = host.querySelector('select')!;
     await act(async () => {
       blood.value = 'AB+';

@@ -9,9 +9,9 @@ export type RecipientState = { options: Recipient[]; phase: 'loading' | 'ready' 
 export type FormState = { dirty: boolean; busy: boolean };
 export type MedicineRow = Medicine & { rowId: number };
 export const medicineFields = ['name', 'dosage', 'frequency', 'duration'] as const;
-export type MedicineField = typeof medicineFields[number];
+export type MedicineField = typeof medicineFields[number] | 'instructions' | 'notes';
 
-const fieldLength: Record<MedicineField, number> = { name: 120, dosage: 80, frequency: 80, duration: 80 };
+const fieldLength: Record<typeof medicineFields[number], number> = { name: 120, dosage: 80, frequency: 80, duration: 80 };
 const requiredFor = (field: MedicineField, manual: boolean) => manual || field === 'name' || field === 'dosage';
 export const emptyMedicine = (rowId: number): MedicineRow =>
   ({ rowId, name: '', dosage: '', frequency: '', duration: '' });
@@ -19,13 +19,14 @@ export const emptyMedicine = (rowId: number): MedicineRow =>
 export function hasCompleteMedicines(rows: MedicineRow[], manual: boolean) {
   return rows.length > 0 && rows.length <= 50 && rows.every((row) => medicineFields.every((field) => (
     (!requiredFor(field, manual) || !!row[field].trim()) && row[field].trim().length <= fieldLength[field]
-  )));
+  )) && (row.instructions?.trim().length ?? 0) <= 300 && (row.notes?.trim().length ?? 0) <= 300);
 }
 
 export function reviewedMedicines(rows: MedicineRow[]): Medicine[] {
-  return rows.map(({ name, dosage, frequency, duration, instructions }) => ({
+  return rows.map(({ name, dosage, frequency, duration, instructions, notes }) => ({
     name: name.trim(), dosage: dosage.trim(), frequency: frequency.trim(), duration: duration.trim(),
     ...(instructions?.trim() ? { instructions: instructions.trim() } : {}),
+    ...(notes?.trim() ? { notes: notes.trim() } : {}),
   }));
 }
 
@@ -75,8 +76,8 @@ export function RecipientPicker({ state, value, onChange, disabled, invalid }: {
   </div>;
 }
 
-export function MedicineEditor({ rows, manual, disabled, showErrors, ocrUncertain, onAdd, onRemove, onChange }: {
-  rows: MedicineRow[]; manual: boolean; disabled: boolean; showErrors?: boolean; ocrUncertain?: boolean;
+export function MedicineEditor({ rows, manual, disabled, showErrors, ocrUncertain, savedNoteLabels, onAdd, onRemove, onChange }: {
+  rows: MedicineRow[]; manual: boolean; disabled: boolean; showErrors?: boolean; ocrUncertain?: boolean; savedNoteLabels?: Record<'instructions' | 'notes', string>;
   onAdd: () => void; onRemove: (id: number) => void; onChange: (id: number, field: MedicineField, value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -92,6 +93,10 @@ export function MedicineEditor({ rows, manual, disabled, showErrors, ocrUncertai
             required={requiredFor(field, manual)} onChange={(event) => onChange(row.rowId, field, event.target.value)} />
         </Field>)}
       </div>
+      {savedNoteLabels && (['instructions', 'notes'] as const).map(field => <Field key={field} label={savedNoteLabels[field]}>
+        <textarea className="input" dir="auto" rows={2} maxLength={300} value={row[field] || ''}
+          onChange={event => onChange(row.rowId, field, event.target.value)}/>
+      </Field>)}
       <div className="rx-actions">
         <button type="button" className="btn danger" aria-label={t('doctorRxRemoveMedicine', { number: index + 1 })}
           onClick={() => onRemove(row.rowId)}><Trash2 size={16} aria-hidden="true"/> {t('delete')}</button>

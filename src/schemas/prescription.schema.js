@@ -1,5 +1,5 @@
 // Prescriptions are clinical documents. A patient's pharmacy assignment is separate.
-export const PRESCRIPTION_STATUS = Object.freeze({ PENDING: "pending", CONFIRMED: "confirmed" });
+export const PRESCRIPTION_STATUS = Object.freeze({ PENDING: "pending", CONFIRMED: "confirmed", DISCARDED: "discarded" });
 export const EXTRACTION_STATUS = Object.freeze({ PENDING: "pending", EXTRACTED: "extracted", CONFIRMED: "confirmed" });
 
 export const medicineSchema = {

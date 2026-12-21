@@ -12,6 +12,9 @@ import type { Patient, MedicalRecord, Prescription, Consent } from '../types';
 import { Badge, Card, ConfirmDialog, DataTable, Empty, Field, IdentityStrip, Modal, PageHead, SkeletonCards, Stat, StatStrip, Tabs, useToast } from '../components/ui';
 import { nameForLocale } from '../../../shared/person-names.js';
 import { DoctorLatestVitals } from './DoctorLatestVitals';
+import { DoctorPrescriptionPage } from './prescriptions/DoctorPrescriptionPage';
+import { SourceRecordDialog } from './clinical/SourceRecordDialog';
+import { clinicalCopy, ownTextList, recordedAllergyFindings, recordClarificationTypes } from './clinical/clinical-source-copy';
 import { takeRosterSearch } from '../components/roster-search-intent';
 import './doctor-portal.css';
 
@@ -39,7 +42,7 @@ export function DoctorDashboard() {
       </label>
       <button className="btn outline" onClick={()=>nav('/app/doctor/qr?tab=nfc')}><ScanLine size={16} aria-hidden="true"/>{t('nfcScanner')}</button>
       <button className="btn outline" onClick={()=>nav('/app/doctor/qr?tab=qr')}><QrCode size={16} aria-hidden="true"/>{t('qrGenerator')}</button>
-      <Link className="btn navy" to="/app/doctor/prescriptions"><Plus size={16} aria-hidden="true"/>{t('newConsultation')}</Link>
+      <Link className="btn navy" to="/app/doctor/prescriptions"><Plus size={16} aria-hidden="true"/>{clinicalCopy(i18n.language).createPrescription}</Link>
     </div>
     {loading?<SkeletonCards/>:<div className="grid cols-2 doctor-portal-columns">
       <Card title={t('patientsShown')} action={<Link className="btn sm outline" to="/app/doctor/patients">{t('viewAll')}</Link>} pad={false}>
@@ -60,7 +63,7 @@ export function DoctorDashboard() {
           {drafts?.map(r=><div key={r.id} className="doctor-minor-record">
             <strong dir="auto">{(r.medicines||[]).map(m=>m.name).join(', ')}</strong>
             <p className="doctor-row-context"><bdi>{r.patientName}</bdi> · {t('reviewAndSign')}</p>
-            <Link className="btn sm outline" to="/app/doctor/prescriptions">{t('review')}</Link>
+            <Link className="btn sm outline" to={`/app/doctor/prescriptions?draft=${encodeURIComponent(r.id)}`}>{t('review')}</Link>
           </div>)}
           {!drafts?.length&&<Empty message={t(drafts?'viewerNoDraftsShown':'viewerDraftsUnavailable')}/>}
         </Card>
@@ -123,15 +126,49 @@ export function PatientViewer() {
 
 function PatientChart({id}: {id:string}) {
   const { t, i18n } = useTranslation(); const {toast}=useToast();
-  const [patient,setPatient]=useState<Patient|null>(null); const [records,setRecords]=useState<MedicalRecord[]>([]); const [meds,setMeds]=useState<any[]>([]); const [type,setType]=useState('all');
+  const [patient,setPatient]=useState<Patient|null>(null); const [records,setRecords]=useState<MedicalRecord[]>([]); const [type,setType]=useState('all');
+  const [selected,setSelected]=useState<MedicalRecord|null>(null);
+  const [prescriptions,setPrescriptions]=useState<Prescription[]>([]);
+  const [rxCursor,setRxCursor]=useState<string|null>(null);
+  const [rxBusy,setRxBusy]=useState(true);
+  const [rxUnavailable,setRxUnavailable]=useState(false);
   const [archived,setArchived]=useState<MedicalRecord[]>([]); const [restoring,setRestoring]=useState<MedicalRecord|null>(null);
   const [aiOpen,setAiOpen]=useState(false); const [msg,setMsg]=useState('');
   const {turns:chat,busy:chatBusy,send:ask,retryLast} = useAssistantThread(question=>api.doctorChat(id,question,i18n.language));
   const [override,setOverride]=useState(false); const [reason,setReason]=useState(''); const [overrideResult,setOverrideResult]=useState<any>(null);
   useEffect(()=>{ api.getPatient(id).then(setPatient).catch(()=>{}); api.listRecords(id).then(a=>setRecords(a.sort((x,y)=>String(y.date).localeCompare(String(x.date))))).catch((e:any)=>toast(e.message,true));
     void api.listArchivedRecords(id).then(setArchived).catch(()=>{});
-    api.list<any>('prescriptions',p=>p.patientId===id).then(a=>setMeds(a.flatMap(p=>p.medicines||p.items||[]))).catch(()=>{}); },[id]);
-  const contact = () => (patient as any)?.emergencyContact || (patient as any)?.emergencyContacts?.[0] || null;
+  },[id]);
+  useEffect(()=>{
+    const controller = new AbortController();
+    void api.list<Consent>('consents').then(grants=>{
+      if (controller.signal.aborted) return null;
+      if (!grants.some(grant=>grant.patientId===id && grant.active &&
+          (Array.isArray(grant.scope) ? grant.scope.includes('prescriptions') : grant.scope==='prescriptions'))) {
+        setRxUnavailable(true);
+        return null;
+      }
+      return api.listPublishedPrescriptionsForPatient(id,controller.signal);
+    }).then(page=>{
+      if (!page) return;
+      if (!controller.signal.aborted) { setPrescriptions(page.prescriptions); setRxCursor(page.nextCursor); }
+    }).catch(()=>{ if (!controller.signal.aborted) setRxUnavailable(true); })
+      .finally(()=>{ if (!controller.signal.aborted) setRxBusy(false); });
+    return ()=>controller.abort();
+  },[id]);
+  async function loadEarlierPrescriptions() {
+    if (!rxCursor || rxBusy) return;
+    setRxBusy(true);
+    try {
+      const page = await api.listPublishedPrescriptionsForPatient(id,undefined,rxCursor);
+      setPrescriptions(previous=>[...new Map([...previous,...page.prescriptions].map(item=>[item.id,item])).values()]);
+      setRxCursor(page.nextCursor);
+    } catch {
+      // Consent can be revoked while the chart is open; remove earlier copies.
+      setPrescriptions([]);setRxCursor(null);setRxUnavailable(true);
+    } finally { setRxBusy(false); }
+  }
+  const contact = patient?.emergencyContact;
   const fmt = (v:string) => {
     const date=v?new Date(v):null;
     return date&&Number.isFinite(date.getTime())?new Intl.DateTimeFormat(i18n.language||'en',{dateStyle:'medium',timeStyle:'short'}).format(date):t('notRecorded');
@@ -142,7 +179,10 @@ function PatientChart({id}: {id:string}) {
     void ask(msg);
     setMsg('');
   };
-  const allergyNames = recordedAllergyNames(patient?.allergies);
+  const c = clinicalCopy(i18n.language);
+  const patientAllergies = ownTextList(patient?.allergies);
+  const findings = recordedAllergyFindings(patient?.allergies);
+  const reportedMedications = ownTextList(patient?.activeMedications);
   const recordedGender=patient?.gender==='male'||patient?.gender==='female'?patient.gender:null;
   return <div className="doctor-portal-page">
     <div className="page-head doctor-chart-head no-print">
@@ -150,12 +190,18 @@ function PatientChart({id}: {id:string}) {
         meta={<><bdi>{patient?.dateOfBirth||'-'}</bdi> · {t(recordedGender??'notRecorded')}</>}/></div>
       <div className="doctor-route-actions no-print">
         <button className="btn outline" onClick={()=>window.print()}><Printer size={16} aria-hidden="true"/> {t('printRecord')}</button>
-        <Link className="btn primary" to="/app/doctor/prescriptions"><Plus size={16} aria-hidden="true"/>{t('newConsultation')}</Link>
+        <Link className="btn primary" to="/app/doctor/prescriptions"><Plus size={16} aria-hidden="true"/>{clinicalCopy(i18n.language).createPrescription}</Link>
       </div>
     </div>
     <div className="print-only"><h1>{patient?.name}</h1><p>{t('idLabel')} {patient?.nationalId} · {t('bloodLabel')} {patient?.bloodGroup}</p></div>
-    {allergyNames.length>0 && <div className="alert blue"><Info size={18} aria-hidden="true"/>
-      <strong>{t('viewerRecordedAllergies')}:</strong> <bdi>{allergyNames.join(', ')}</bdi></div>}
+    {!!(patientAllergies.length + findings.length) && <div className="alert blue">
+      <Info size={18} aria-hidden="true"/>
+      <div><strong>{t('viewerRecordedAllergies')}:</strong>
+        {!!patientAllergies.length && <p>{c.allergyEditable}: <bdi>{patientAllergies.join(', ')}</bdi></p>}
+        {!!findings.length && <p>{c.allergyRecorded}: <bdi>{findings.join(', ')}</bdi></p>}
+        <p className="muted">{c.allergyUnknown}</p>
+      </div>
+    </div>}
     {override && <div className="alert amber">{t('overrideActiveNotice', {reason})}</div>}
     <div className="grid cols-2 doctor-portal-columns">
       <Card title={t('clinicalTimeline')} className="doctor-chart-card" pad={false}>
@@ -171,15 +217,33 @@ function PatientChart({id}: {id:string}) {
             <span className="muted"> <bdi>({v.referenceLow}-{v.referenceHigh})</bdi></span>
           </div>)}
           {r.summary && <p className="doctor-lab-summary" dir="auto">{r.summary}</p>}
+          {recordClarificationTypes.includes(r.type) && <button type="button" className="btn sm outline no-print" onClick={()=>setSelected(r)}>{c.openRecord}</button>}
         </div>)}</div>
           {!filtered.length&&<Empty/>}
           {filtered.length>0&&<p className="doctor-row-context doctor-chart-foot">{t('historyFooter')}</p>}
         </div>
       </Card>
       <div className="doctor-portal-side">
-        <Card title={t('activeMedications')}>{(meds.length ? meds : (((patient as any)?.activeMedications||[]) as string[]).map((name:string)=>({name}))).length ? (meds.length ? meds : (((patient as any)?.activeMedications||[]) as string[]).map((name:string)=>({name}))).map((m:any,i:number)=><div key={i} className="doctor-minor-record">{m.name}{m.dosage?` ${m.dosage}`:''}{m.frequency?` · ${m.frequency}`:''}</div>) : <Empty message={t('noMedications')}/>}</Card>
+        <Card title={c.reportedMedications}>
+          <p className="muted">{c.reportedMedicationsNote}</p>
+          {reportedMedications.length ? reportedMedications.map((name,index)=><div key={index} className="doctor-minor-record"><bdi>{name}</bdi></div>)
+            : <Empty message={t('notRecorded')}/>}
+        </Card>
+        <Card title={c.history}>
+          <p className="muted">{c.historyNote}</p>
+          {rxUnavailable ? <p role="status">{c.historyUnavailable}</p> : <>
+            {prescriptions.map(rx=><div key={rx.id} className="doctor-minor-record">
+              <bdi>{rx.medicines.map(item=>item.name).join(', ') || t('notRecorded')}</bdi>
+              <p className="muted"><bdi>{fmt(rx.date)}</bdi></p>
+            </div>)}
+            {!rxBusy && !prescriptions.length && <Empty message={t('notRecorded')}/>}
+            {rxBusy && <p role="status">{t('loading')}</p>}
+            {rxCursor && <button type="button" className="btn sm outline" disabled={rxBusy}
+              onClick={()=>void loadEarlierPrescriptions()}>{c.historyMore}</button>}
+          </>}
+        </Card>
         <DoctorLatestVitals records={records}/>
-        <Card title={t('emergencyContact')}><div className="doctor-chart-contact"><div><strong>{contact()?.name||t('notRecorded')}</strong><p className="doctor-row-context">{contact()?.relationship||'-'}</p></div>{contact()?.phone && <a className="btn sm outline" href={`tel:${contact().phone}`}>{t('call')}</a>}</div></Card>
+        <Card title={t('emergencyContact')}><div className="doctor-chart-contact"><div><strong>{contact?.name||t('notRecorded')}</strong><p className="doctor-row-context">{contact?.relationship||'-'}</p></div>{contact?.phone && <a className="btn sm outline" href={`tel:${contact.phone}`}>{t('call')}</a>}</div></Card>
         <ClinicalSummaryPanel patientId={id} title={t('clinicalSummary')}/>
         <Card title={t('analytics')}><Link className="btn outline" to="/app/doctor/analytics">{t('clinicalAnalytics')}</Link></Card>
       </div>
@@ -190,6 +254,7 @@ function PatientChart({id}: {id:string}) {
         <button className="btn sm outline" onClick={()=>setRestoring(r)}><RotateCcw size={14}/> {t('restore',{defaultValue:'Restore'})}</button></div>)}</div>
         : <Empty message={t('noneRecorded')}/>}
     </Card>
+    {selected && <SourceRecordDialog record={selected} onClose={()=>setSelected(null)}/>}
     {restoring && <ConfirmDialog variant="primary" title={t('restore',{defaultValue:'Restore record'})}
       message={t('recordRestoreConfirm',{defaultValue:`Restore "${restoring.title}" to the active clinical timeline? This is audited.`})}
       confirmLabel={t('restore',{defaultValue:'Restore'})}
@@ -197,7 +262,7 @@ function PatientChart({id}: {id:string}) {
       onConfirm={()=>void (async()=>{try{await api.restoreRecord(restoring.id);setRestoring(null);toast(t('saved'));
         setArchived(a=>a.filter(x=>x.id!==restoring.id));setRecords(a=>[restoring,...a]);
       }catch(e:any){toast(e.message,true);}})()}/>}
-    {overrideResult && <div className="alert amber"><strong>{t('overrideActiveUntil', {time:new Date(overrideResult.expiresAt).toLocaleTimeString()})}</strong><div>{t('bloodGroup')}: {overrideResult.critical?.bloodGroup||'-'} · {t('allergies')}: {overrideResult.critical?.allergies?.join(', ')||t('none')}</div></div>}
+    {overrideResult && <div className="alert amber"><strong>{t('overrideActiveUntil', {time:new Date(overrideResult.expiresAt).toLocaleTimeString()})}</strong><div>{t('bloodGroup')}: {overrideResult.critical?.bloodGroup||'-'} · {t('allergies')}: {recordedAllergyNames(overrideResult.critical?.allergies).join(', ')||t('none')}</div></div>}
     <div className="doctor-route-actions"><button className="btn outline" onClick={()=>setAiOpen(true)}><Bot size={16}/> {t('aiAssistant')}</button><button className="btn outline" onClick={()=>setOverride(true)}>{t('emergencyOverride')}</button></div>
     {aiOpen && <Modal title={t('aiAssistant')} onClose={()=>setAiOpen(false)}><div className="alert blue">{t('aiDisclaimer')}</div>
       <div className="disclaimer" style={{marginBottom:8}}>{t('scopedTo', {name:patient?.name||t('thisPatient')})}</div>
@@ -218,7 +283,13 @@ function PatientChart({id}: {id:string}) {
   </div>;
 }
 
-export { DoctorPrescriptionPage as DoctorPrescriptions } from "./prescriptions/DoctorPrescriptionPage";
+export function DoctorPrescriptions() {
+  const [params, setParams] = useSearchParams();
+  const draftId = params.get('draft');
+  return <DoctorPrescriptionPage draftId={draftId} onDraftChange={(id) => {
+    setParams(id === null ? {} : { draft: id }, { replace: id === null });
+  }}/>;
+}
 
 export function DoctorQrTools() {
   const { t } = useTranslation(); const {toast}=useToast(); const nav=useNavigate();
@@ -327,14 +398,6 @@ export function DoctorReports() {
 export function DoctorSettings() {
   const {session}=useAuth();
   const {t, i18n}=useTranslation();
-  const [showMfa, setShowMfa] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void api.getAuthCapabilities().then(result => {
-      if (active) setShowMfa(result.mfaEnabled);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
   return <div className="doctor-portal-page">
     <PageHead title={t('settings')} subtitle={t('clinicalIdentity')}/>
     <Card><dl className="doctor-route-identity">
@@ -343,10 +406,6 @@ export function DoctorSettings() {
         <dt>{t('fullNameArabic')}</dt><dd lang="ar" dir="rtl">{session!.user.nameAr}</dd>
       </> : <><dt>{t('name')}</dt><dd dir="auto">{nameForLocale(session!.user, i18n.language)}</dd></>}
       <dt>{t('email')}</dt><dd><bdi dir="ltr">{session!.user.email}</bdi></dd>
-      {showMfa&&<>
-        <dt>{t('mfa')}</dt>
-        <dd>{session!.user.mfaEnabled?<Badge tone="green">{t('enabled')}</Badge>:<Badge tone="amber">{t('notEnabled')}</Badge>}</dd>
-      </>}
     </dl></Card>
   </div>;
 }

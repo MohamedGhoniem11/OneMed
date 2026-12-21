@@ -20,7 +20,9 @@ const localProfiles = [
   { id: "showcase-v2", db: "data/showcase-v2/data/local-db.json",
     marker: "data/showcase-v2/.onemed-showcase-v2", policy: "previous isolated baseline; later edits unknown: keep in place" },
   { id: "showcase-v3", db: "data/showcase-v3/data/local-db.json",
-    marker: "data/showcase-v3/.onemed-showcase-v3", policy: "current isolated baseline; later edits unknown: keep in place" },
+    marker: "data/showcase-v3/.onemed-showcase-v3", policy: "previous isolated baseline; later edits unknown: keep in place" },
+  { id: "showcase-v4", db: "data/showcase-v4/data/local-db.json",
+    marker: "data/showcase-v4/.onemed-showcase-v4", policy: "current isolated baseline; later edits unknown: keep in place" },
 ];
 
 function checkEnvironment(env) {

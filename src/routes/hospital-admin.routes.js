@@ -8,7 +8,7 @@ import { auditRequest } from "../services/audit.service.js";
 import { issueStaffInvite } from "../services/admin-accounts.service.js";
 import {
   deactivateStaff, departmentChange, departments, doctors, editDoctor, editHospital, ownDepartment,
-  patients, staff, visibleHospital,
+  patients, reactivateStaff, staff, visibleHospital,
 } from "../services/hospital-admin.service.js";
 import { assignRoster, deactivateDoctor, reactivateDoctor } from "../services/hospital-assignment.service.js";
 import { hospitalAudit } from "../services/hospital-audit.service.js";
@@ -93,6 +93,10 @@ router.get("/staff", run("hospital_staff_read", invokeList("staff", staff)));
 router.post("/staff/:id/deactivate", run("hospital_staff_deactivated", (req, context) => {
   payload(req.body ?? {}, []);
   return deactivateStaff(context, documentId(req.params.id));
+}, { resource: "user" }));
+router.post("/staff/:id/reactivate", run("hospital_staff_reactivated", (req, context) => {
+  payload(req.body ?? {}, []);
+  return reactivateStaff(context, documentId(req.params.id));
 }, { resource: "user" }));
 router.get("/audit", run("hospital_audit_read", invokeList("audit", hospitalAudit)));
 

@@ -6,3 +6,10 @@ export const STAFF = {
   email: 'virtual-doctor@example.invalid',
   password: 'Test-only password for virtual doctor!',
 };
+
+export const POLICY_ADMIN = {
+  id: 'authenticator-policy-test-admin',
+  name: 'Authenticator Policy Test Admin',
+  email: 'policy-admin@example.invalid',
+  password: 'Test-only synthetic policy administrator!',
+};

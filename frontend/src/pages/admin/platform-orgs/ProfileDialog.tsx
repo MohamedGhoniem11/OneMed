@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
 import { Field, Modal } from '../../../components/ui';
 import { createOrganization, editOrganization, searchCandidates, type Organization, type OrganizationType } from './api';
 import { profileDraft, updatedProfile, type ProfileDraft, type ProfileField } from './model';
+import { useFacilityCopy } from '../../public-ui/facility-copy';
 import { useOrgCopy } from './copy';
 import { usePages } from './usePages';
 import { MutationNotice } from './MutationNotice';
@@ -54,6 +55,7 @@ export function ProfileDialog({ type, organization, onClose, onSaved, onReload }
   onSaved: (organization: Organization) => void; onReload: () => void;
 }) {
   const { copy } = useOrgCopy();
+  const facilityCopy=useFacilityCopy();
   const formId = useId();
   const [draft, setDraft] = useState(() => profileDraft(organization));
   const [selected, setSelected] = useState<Choice>();
@@ -84,7 +86,7 @@ export function ProfileDialog({ type, organization, onClose, onSaved, onReload }
   }
 
   const fields: [ProfileField, string, number, string?][] = [
-    ['name', copy.name, 120], ['city', copy.city, 60], ['address', copy.address, 200], ['licenseNumber', copy.license, 48],
+    ['name', copy.name, 120], ['nameAr', facilityCopy.arName, 120], ['city', copy.city, 60], ['address', copy.address, 200], ['licenseNumber', copy.license, 48],
     ['email', copy.email, 120, 'email'], ['phone', copy.phone, 32, 'tel'],
     ...(type === 'pharmacy' ? [['hours', copy.hours, 100] as [ProfileField, string, number]] : []),
   ];

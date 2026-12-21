@@ -19,7 +19,7 @@ const noStore = (fn) => async (req, res, next) => {
 };
 
 router.get("/status", authenticate, noStore(async (req, res) => {
-  res.json(staffPasskeyStatus(await getStore().get("users", req.user.uid)));
+  res.json(await staffPasskeyStatus(await getStore().get("users", req.user.uid), req.session));
 }));
 router.post("/enroll/options", authLimiter, authenticate, noStore(async (req, res) => {
   res.json(await startStaffPasskeyEnrollment(req.user, req.body?.password, req.get("origin")));
@@ -28,10 +28,10 @@ router.post("/enroll/verify", authLimiter, authenticate, noStore(async (req, res
   res.json(await completeStaffPasskeyEnrollment(req.user, req.body ?? {}, req.get("origin")));
 }));
 router.post("/login/verify", authLimiter, noStore(async (req, res) => {
-  const { user, pinVerified } = await verifyStaffPasskeyLogin(req.body ?? {}, req.get("origin"));
+  const { user, pinVerified, revision } = await verifyStaffPasskeyLogin(req.body ?? {}, req.get("origin"));
   const { refreshToken, ...payload } = await completeStaffPasskeyLogin(user, {
     ip: req.ip ?? "", userAgent: req.get("user-agent") ?? "",
-  }, pinVerified);
+  }, pinVerified, revision);
   setRefreshCookie(res, refreshToken, payload.refreshExpiresAt);
   res.json(payload);
 }));

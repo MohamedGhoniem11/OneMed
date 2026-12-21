@@ -63,11 +63,8 @@ export const registerSchema = {
     password: { type: "string", required: true, min: 8, max: 100 },
     role: { type: "string", required: true, enum: [...SELF_REGISTER_ROLES] },
     phone: { ...phone, required: true },
-    emergencyContact: {
-      type: "object",
-      required: true,
-      fields: emergencyContactFields,
-    },
+    // Required only for patient registration, not for a clinician's professional account.
+    emergencyContact: { type: "object", fields: emergencyContactFields },
     patient: {
       type: "object",
       fields: {

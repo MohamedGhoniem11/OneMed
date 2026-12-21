@@ -189,7 +189,7 @@ function EmergencyAssistant({token, emergencyNumber, onAccessChange}: {
                 {turn.text && <div dir="auto" className="medical-id-page__reply">{turn.text}</div>}
                 {turn.role === 'assistant' && generalEmergencySpeech(turn) && <EmergencySpeechButton
                   id={'answer-' + index} kind="answer" text={turn.text} language={language} speechLanguage={replyLanguage(turn, language)} audio={audio}/>}
-                {turn.role === 'assistant' && <AssistantMetadata reply={turn}/>}
+                {turn.role === 'assistant' && <EmergencyReplyMetadata reply={turn}/>}
                 {turn.error && <AssistantFailure message={turn.error} retry={turn.retryable && index === turns.length - 1 ? retryLast : undefined} busy={busy}/>}
                 {turn.role === 'assistant' && turn.text && <button type="button" className="btn sm outline chat-report" onClick={report}>{t('reportIssue')}</button>}
               </div>
@@ -199,6 +199,34 @@ function EmergencyAssistant({token, emergencyNumber, onAccessChange}: {
         </>}
       </div>
     </Modal>}
+  </>;
+}
+
+function EmergencyReplyMetadata({reply}: {reply: AssistantReply}) {
+  const {t} = useTranslation();
+  // Only the server's precompiled, general medicine references get a link.
+  // Never link user content, the current URL, or any patient-specific address.
+  const values = (reply as AssistantReply & {references?: unknown}).references;
+  const links = reply.scope === 'emergency_profile' && Array.isArray(values)
+    ? values.slice(0, 4).flatMap(value => {
+      if (!value || typeof value !== 'object' || value.source !== 'NHS' ||
+        typeof value.title !== 'string' || typeof value.url !== 'string') return [];
+      try {
+        const url = new URL(value.url);
+        if (url.origin !== 'https://www.nhs.uk' || url.username || url.password || url.search || url.hash ||
+          !/^\/medicines\/[a-z0-9-]+\/(?:[a-z0-9-]+\/)?$/.test(url.pathname)) return [];
+        return [{title:value.title, url:url.href}];
+      } catch { return []; }
+    })
+    : [];
+  return <>
+    {!!links.length && <div className="chat-sources">
+      <strong>{t('assistantSources')}</strong>
+      <ul>{links.map(({title,url}) => <li key={url}>
+        <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">NHS: <bdi>{title}</bdi></a>
+      </li>)}</ul>
+    </div>}
+    <AssistantMetadata reply={links.length ? {...reply,sources:undefined} : reply}/>
   </>;
 }
 

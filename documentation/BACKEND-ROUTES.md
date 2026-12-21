@@ -56,6 +56,8 @@ The table lists which roles can enter a registered route, not permission to see 
 | GET `/api/records/:id` | `patient`, `doctor`, `lab_staff`, `hospital_admin`, `admin` | `patient`, `doctor`, `lab_staff` | live session + affiliation; `records:read` |
 | GET `/api/records/:id/original` | `patient`, `doctor`, `lab_staff`, `hospital_admin`, `admin` | `patient`, `doctor`, `lab_staff` | live session + affiliation; `records:read` |
 | PATCH `/api/records/:id/review` | `doctor`, `lab_staff`, `hospital_admin`, `admin` | `doctor`, `lab_staff` | live session + affiliation; `records:write`; doctor verification (when role is doctor) |
+| GET | `/api/records/:id/clarifications` | Patient owner, directly consented doctor, exact source lab | Current record access; no-store; cursor paginated | Returns the published record's append-only clarifications and whether the actor may append, never account IDs. |
+| POST | `/api/records/:id/clarifications` | Original verified doctor or active lab author | Exact linked record and active consent; source affiliation and session revalidated in write | Appends text and authorship only. A client request reference makes a retry safe; original result and prescription remain unchanged. |
 | POST `/api/records/:id/archive` | `doctor`, `lab_staff`, `hospital_admin`, `admin` | `doctor`, `lab_staff` | live session + affiliation; `records:write` |
 | POST `/api/records/:id/restore` | `doctor`, `lab_staff`, `hospital_admin`, `admin` | `doctor`, `lab_staff` | live session + affiliation; `records:write` |
 | GET `/api/analytics/clinical/:patientId/summary` | `doctor` | `doctor` | live session + affiliation; fixed role guard; `analytics:read`; records access middleware |
@@ -70,6 +72,12 @@ The table lists which roles can enter a registered route, not permission to see 
 | GET | `/api/health` | Public entry | No-store | Process liveness only. |
 | GET | `/api/auth/capabilities` | Public entry | no session middleware at this entry; no-store response | Public capability discovery, only flags. |
 | POST | `/api/auth/register` | Public entry | no session middleware at this entry; auth rate limiter | Patient/doctor self-registration requires independent `nameEn` (Latin spelling) and `nameAr` (Arabic spelling), 2–100 characters each. The API sets the legacy `name` display alias from `nameEn`; it never translates or splits a name. OTP behavior depends on the environment. |
+| GET | `/api/staff-registration/organizations` | Public entry | Role-filtered, auth rate limiter | Returns only active matching organization IDs and names; cursor paginated. |
+| POST | `/api/staff-registration/requests` | Public entry | Auth rate limiter and input allowlist | Accepts bilingual names, contact email, and matching organization for lab staff, pharmacy users, and hospital administrators. No passwords, accounts, or notification. Returns a private 30-day receipt. |
+| POST | `/api/staff-registration/status` | Receipt holder | Auth rate limiter; body-only receipt | Returns status and optional decline reason only; no contact details or invitation link. |
+| GET | `/api/admin/staff-registration/requests` | System admin | Live admin session | Filtered, cursor-paginated queue for review. |
+| POST | `/api/admin/staff-registration/requests/:id/approve` | System admin | Live admin session and auth rate limiter | Approves and creates an expiring invite atomically. Admin verifies the recipient and delivers the invite manually. |
+| POST | `/api/admin/staff-registration/requests/:id/decline` | System admin | Live admin session and auth rate limiter | Records a decline and optional plain-text applicant-visible reason. |
 | POST | `/api/auth/register/verify-otp` | Public entry | no session middleware at this entry; challenge feature gate; auth rate limiter | Identity and account-state checks, session expiry/revocation, scoped challenge or refresh state as applicable; public entry does not mean challenge-free. Auth service logs role actions. |
 | POST | `/api/auth/register/resend-otp` | Public entry | no session middleware at this entry; challenge feature gate; auth rate limiter | Identity and account-state checks, session expiry/revocation, scoped challenge or refresh state as applicable; public entry does not mean challenge-free. Auth service logs role actions. |
 | GET | `/api/auth/pin` | All signed-in roles | Current account only; no-store | Returns only whether the optional sign-in PIN is enabled. |
@@ -77,6 +85,9 @@ The table lists which roles can enter a registered route, not permission to see 
 | POST | `/api/auth/pin/verify` | Public entry | Expiring, single-use account-bound sign-in challenge and per-account limit | The password was already accepted. If the role requires an independent factor, that factor must still succeed before a full session is issued. |
 | POST | `/api/auth/login` | Public entry | no session middleware at this entry; auth rate limiter | Public credential exchange; role availability and session checks are downstream. |
 | POST | `/api/auth/mfa/verify` | Public entry | no session middleware at this entry; challenge feature gate; auth rate limiter | Identity and account-state checks, session expiry/revocation, scoped challenge or refresh state as applicable; public entry does not mean challenge-free. Auth service logs role actions. |
+| GET | `/api/auth/authenticator` | Signed in | Live session | Returns MFA availability and effective enrollment status without any factor secret. |
+| POST | `/api/auth/authenticator` | System admin | Live admin session, current password, and current policy revision | Enables optional MFA or disables it. Changing the policy invalidates old MFA proofs. |
+| POST | `/api/auth/authenticator/setup` and `/api/auth/authenticator/enable` | Signed in | Live session, auth rate limiter, MFA policy | Password-confirmed enrollment and short-lived authenticator app confirmation. |
 | POST | `/api/auth/mfa/setup` | Public entry | no session middleware at this entry; challenge feature gate; auth rate limiter | Identity and account-state checks, session expiry/revocation, scoped challenge or refresh state as applicable; public entry does not mean challenge-free. Auth service logs role actions. |
 | POST | `/api/auth/mfa/enable` | Public entry | no session middleware at this entry; challenge feature gate; auth rate limiter | Identity and account-state checks, session expiry/revocation, scoped challenge or refresh state as applicable; public entry does not mean challenge-free. Auth service logs role actions. |
 | POST | `/api/auth/refresh` | Public entry | no session middleware at this entry; auth rate limiter | Refresh session cookie plus active session; not role bypass. |
@@ -183,3 +194,13 @@ The table lists which roles can enter a registered route, not permission to see 
 | GET | `/api/audit/verify` | `admin` | live session + affiliation; `audit:read` | System admin-only audit reads/verification; full deployment logging outside this inventory. |
 
 This audit did not exercise public tokens, AI inference, OCR, cloud IAM, or production data. Assignment-specific pharmacy, AI/OCR, emergency/NFC and institutional features remain for their owning plans. This inventory is static, not an exhaustive executed endpoint-by-role matrix.
+
+### Operational corrections
+
+- Hospital administrators with Manage staff may restore an existing administrator previously offboarded by the **same** hospital: `POST /api/hospital-admin/staff/:id/reactivate` (empty object). The server checks current affiliation, available seats including outstanding invitations, and completion of session revocation. A new sign-in is required. This cannot clear a central hold or override a suspended institution.
+- In an own-pharmacy or platform-admin pharmacy profile PATCH, send `location: null` to withdraw an obsolete map pin; omission leaves it unchanged. A partial coordinate pair is rejected. A blank business phone removes it, including an existing legacy phone alias. Patients then see no distance for that pharmacy, rather than an invented zero.
+- The hospital and platform registry profile editors share the same English and Arabic facility names; changing one language does not overwrite the other.
+
+The platform-admin Organizations screen separates the directory and pending review. Both views can search by bilingual facility name, city, or address. Search uses the authenticated, no-store `POST /api/admin/organizations/search` endpoint with `{ type, status?, q, limit?, startAfter? }`. It filters before cursor pagination and does not put terms in URLs or the registry audit event. The existing GET directory, permission, and lifecycle boundaries are unchanged. This is a registry scan; a substantially larger registry should use a dedicated indexed search rather than increasing the page size.
+
+Reproduce the local browser smoke with `node scripts/smoke-organization-management.mjs` from the repository root. It requires installed frontend dependencies and Playwright Chromium, uses temporary synthetic identities and loopback ports 4321/4322, and never loads the project’s credentials.

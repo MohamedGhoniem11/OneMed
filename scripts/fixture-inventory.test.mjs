@@ -58,6 +58,7 @@ test("only fixed local paths; a configured DB, generated DB and later edits are 
   assert.equal(lookup(report, "original-checkout").database.status, "present");
   assert.equal(lookup(report, "showcase-v2").database.status, "missing");
   assert.equal(lookup(report, "showcase-v3").database.status, "missing");
+  assert.equal(lookup(report, "showcase-v4").database.status, "missing");
   assert.deepEqual(report.destructiveActions, []);
   assert.doesNotMatch(JSON.stringify(report), /MIXED_PRIVATE|CLINICAL_EDIT|marker text/);
   assert.ok(lab.calls.every(([, name]) => !name.includes("uploads") && !name.includes(".jwt-secret")));

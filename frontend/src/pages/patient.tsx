@@ -5,11 +5,14 @@ import { ArrowRight, BarChart3, Bell, Download, QrCode, Trash2 } from 'lucide-re
 import * as api from '../api/client';
 import { downloadDashboardHistory } from '../api/care-dashboard';
 import { useAuth } from '../auth/AuthContext';
-import type { Patient, MedicalRecord, Prescription, Notification, Institution, User, EmergencyContact } from '../types';
+import type { Patient, MedicalRecord, Prescription, Notification, Institution, User } from '../types';
 import { Badge, Card, ConfirmDialog, DataTable, Empty, Field, Modal, PageHead, SkeletonCards, Stat, StatStrip, StatusBadge, useToast } from '../components/ui';
 import { BilingualNameFields, nameErrors, type NameDraft } from '../components/BilingualNameFields';
 import { nameForLocale, normalizeFullName } from '../../../shared/person-names.js';
 import { PatientConsentTable } from './PatientConsentTable';
+import { StudioDetailsEditor } from './emergency-studio/StudioDetailsEditor';
+import { RecordClarifications } from './clinical/RecordClarifications';
+import { clinicalCopy, ownTextList, recordedAllergyFindings, recordClarificationTypes } from './clinical/clinical-source-copy';
 import './patient-portal.css';
 
 const RECORD_COLORS = { lab:'blue', imaging:'blue', prescription:'blue', note:'gray', visit:'blue', vitals:'blue' } as const;
@@ -22,6 +25,7 @@ function ForwardArrow() {
 
 export function PatientDashboard() {
   const { session } = useAuth(); const { t, i18n } = useTranslation();
+  const c = clinicalCopy(i18n.language);
   const [patient,setPatient] = useState<Patient|null>(null); const [records,setRecords] = useState<MedicalRecord[]>([]); const [rx,setRx] = useState<Prescription[]>([]); const [loading,setLoading]=useState(true);
   useEffect(()=>{ Promise.all([
     api.getPatient(session!.user.uid).then(setPatient),
@@ -48,7 +52,11 @@ export function PatientDashboard() {
             </div>)}</div>{!records.length && <Empty/>}</div>
         </Card>
         <div className="patient-home-side">
-          <Card title={t('allergies')}><p>{(patient?.allergies||[]).join(', ')||'-'}</p>
+          <Card title={t('allergies')} action={<Link className="btn sm outline" to="/app/patient/settings#reported-health">{c.clinicalEditor}</Link>}>
+            <p><strong>{c.allergyEditable}:</strong> <bdi>{ownTextList(patient?.allergies).join(', ') || t('notRecorded')}</bdi></p>
+            {!!recordedAllergyFindings(patient?.allergies).length && <p><strong>{c.allergyRecorded}:</strong>{' '}
+              <bdi>{recordedAllergyFindings(patient?.allergies).join(', ')}</bdi></p>}
+            <p className="muted">{c.allergyUnknown}</p>
             <div className="patient-condition-note"><strong>{t('chronicConditions')}:</strong> {(patient?.chronicDiseases||[]).join(', ')||'-'}</div></Card>
           <Card title={t('prescriptions')}>{rx.map(r=><div key={r.id} className="patient-preview-row">
             <div><strong dir="auto">{(r.medicines||[]).map(m=>m.name).join(', ')}</strong>
@@ -110,6 +118,7 @@ export function PatientRecords() {
           </Badge></span></td>
         </tr>)}</tbody>
       </DataTable>:<Empty message={t('noRecords')}/>}
+      {recordClarificationTypes.includes(selected.type) && <RecordClarifications recordId={selected.id}/>}
     </Modal>}
   </div>;
 }
@@ -160,8 +169,8 @@ export function PatientNotifications({ userId }: { userId?: string }) {
 }
 
 export function PatientSettings() {
-  const { session, setUser } = useAuth(); const { t } = useTranslation(); const {toast}=useToast();
-  const [form,setForm]=useState<NameDraft & Pick<User, 'name'|'email'|'phone'> & { emergencyContact?:Partial<EmergencyContact> }>({...session!.user, nameEn:session!.user.nameEn ?? '', nameAr:session!.user.nameAr ?? ''});
+  const { session, setUser } = useAuth(); const { t, i18n } = useTranslation(); const {toast}=useToast();
+  const [form,setForm]=useState<NameDraft & Pick<User, 'name'|'email'|'phone'>>({...session!.user, nameEn:session!.user.nameEn ?? '', nameAr:session!.user.nameAr ?? ''});
   const [errors,setErrors]=useState<Record<string,string>>({});
   const [saving,setSaving]=useState(false);
   const bilingual=Boolean(session!.user.nameEn && session!.user.nameAr);
@@ -198,12 +207,9 @@ export function PatientSettings() {
         <button type="submit" className="btn primary" disabled={saving || (!changedNames && !changedPhone)} aria-busy={saving}>{t('save')}</button>
         </form>
       </Card>
-      <Card title={t('emergencyContact')}>
-        <Field label={t('name')}><input className="input" dir="auto" autoComplete="section-emergency name" value={form.emergencyContact?.name||''} onChange={e=>setForm({...form,emergencyContact:{...form.emergencyContact,name:e.target.value}})}/></Field>
-        <Field label={t('phoneNumber')}><input className="input" type="tel" inputMode="tel" dir="ltr" autoComplete="section-emergency tel" value={form.emergencyContact?.phone||''} onChange={e=>setForm({...form,emergencyContact:{...form.emergencyContact,phone:e.target.value}})}/></Field>
-        <Field label={t('relationship')}><input className="input" dir="auto" value={form.emergencyContact?.relationship||''} onChange={e=>setForm({...form,emergencyContact:{...form.emergencyContact,relationship:e.target.value}})}/></Field>
-        <button className="btn primary" onClick={async()=>{try{await api.updateEmergencyContact(form.emergencyContact);toast(t('saved'));}catch(e:any){toast(e.message,true);}}}>{t('save')}</button>
-      </Card>
+      <section id="reported-health">
+        <StudioDetailsEditor locale={i18n.language || 'en'} online={navigator.onLine} busy={false} onSaved={()=>toast(t('saved'))} clinicalProfile/>
+      </section>
     </div>
     <div className="grid cols-3 patient-settings-shortcuts">
       <Card title={t('dataPrivacy')}><p>{t('consentsDesc')}</p><Link className="btn sm outline" to="/app/patient/consents">{t('consents')} <ForwardArrow/></Link></Card>

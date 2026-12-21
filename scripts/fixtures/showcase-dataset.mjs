@@ -1,6 +1,7 @@
 import { HOSPITAL_RECORDS_POLICY } from "../../src/schemas/consent.schema.js";
 import { GENERATION, PATIENTS, PLACES, PLACED_ORGS, STAFF, dual, ref } from "./showcase-people.mjs";
 import { addCaseHistory, addCommunityOrders } from "./showcase-history.mjs";
+import { addShowcaseClinicalExamples, addShowcaseStaffRequests, showcasePatientFacts } from "./showcase-enrichment.mjs";
 
 const DAY = 86400000;
 const byId = (values) => Object.fromEntries(values.map(row => [row.uid || row.id, row]));
@@ -18,7 +19,8 @@ export function buildShowcase(asOf = new Date()) {
   const keys = new Set();
   const put = (kind, id, data) => {
     const key = kind + "/" + id;
-    if (keys.has(key) || !id.startsWith("sc2_")) throw new Error("Invalid showcase row reference: " + key);
+    const validId = kind === "recordClarifications" ? /^[0-9a-f]{64}$/u.test(id) : id.startsWith("sc2_");
+    if (keys.has(key) || !validId) throw new Error("Invalid showcase row reference: " + key);
     keys.add(key);
     rows.push([kind, id, { ...data, fixtureGeneration: GENERATION }]);
   };
@@ -31,19 +33,19 @@ export function buildShowcase(asOf = new Date()) {
     put(org.organizationType === "pharmacy" ? "pharmacies" : "institutions", id, dated(initialized, details));
   }
 
-  const people = [...PATIENTS, ...STAFF].map(({ uid, name, nameEn, nameAr, role, email, institutionId, organizationAdmin }) => ({
-    uid, name, nameEn, nameAr, role, email, ...(institutionId ? { institutionId } : {}),
+  const people = [...PATIENTS, ...STAFF].map(({ uid, name, nameEn, nameAr, role, email, institutionId, organizationAdmin, workTitle }) => ({
+    uid, name, nameEn, nameAr, role, email, ...(workTitle ? { workTitle } : {}), ...(institutionId ? { institutionId } : {}),
     ...(organizationAdmin ? { organizationAdmin } : {}),
   }));
-  for (const person of people) put("users", person.uid, dated(at(240), {
-    ...person, status: "active", emailVerified: false, mfaEnabled: false,
+  for (const person of people) put("users", person.uid, dated(person.uid === ref("dina") ? at(8, 16) : at(240), {
+    ...person, status: "active", emailVerified: false, mfaEnabled: false, legacyMfaOptOut: true,
   }));
   const doctors = [
     ["farida", "metabolic", "Internal Medicine", "الباطنة"],
     ["magda", "coastal", "Family Medicine", "طب الأسرة"],
     ["salah", "garden_family", "General Practice", "الممارسة العامة"],
   ];
-  for (const [slug, section, en, ar] of doctors) {
+  for (const [index, [slug, section, en, ar]] of doctors.entries()) {
     const clinician = actors[ref(slug)];
     const hospital = orgs[clinician.institutionId];
     const departmentId = ref("department_" + section);
@@ -52,7 +54,7 @@ export function buildShowcase(asOf = new Date()) {
     }));
     put("doctors", clinician.uid, dated(at(235), {
       uid: clinician.uid, name: clinician.name, nameEn: clinician.nameEn, nameAr: clinician.nameAr, institutionId: hospital.id, city: hospital.city,
-      clinicName: hospital.name, clinicAddress: hospital.address, specialty: dual(en, ar),
+      clinicName: hospital.name, clinicAddress: hospital.address, specialty: dual(en, ar), yearsOfExperience: 9 + index * 3,
       departmentId, licenseNumber: "FIXTURE-CLINICIAN-" + slug.toUpperCase(),
       // Fictional organization review, not phone/email verification or a real license.
       verified: true, active: true,
@@ -82,11 +84,7 @@ export function buildShowcase(asOf = new Date()) {
     const hasLab = p.site === "harbor" && !enrollmentOnly;
     const owner = i === 0;
     const lastVisitDay = owner ? 3 : 2 + i % 7;
-    const measurements = owner ? { chronicDiseases: [dual("Type 2 diabetes", "السكري من النوع الثاني")],
-      allergies: [dual("Penicillin", "البنسلين")], bloodGroup: "O+",
-      activeMedications: ["Metformin / ميتفورمين"] }
-      : i === 1 ? { chronicDiseases: [dual("Eczema", "الإكزيما")], allergies: [], activeMedications: [] }
-      : { chronicDiseases: [], allergies: [], activeMedications: [] };
+    const measurements = showcasePatientFacts(p.slug);
     put("patients", p.uid, dated(at(225), {
       uid: p.uid, name: p.name, nameEn: p.nameEn, nameAr: p.nameAr, gender: p.gender, dateOfBirth: p.dateOfBirth, city: hospital.city,
       ...measurements, emergencyContacts: [],
@@ -111,5 +109,7 @@ export function buildShowcase(asOf = new Date()) {
   const ctx = { put, at, subjects, actors, orgs };
   addCaseHistory(ctx);
   addCommunityOrders(ctx);
+  addShowcaseClinicalExamples(ctx);
+  addShowcaseStaffRequests(ctx);
   return { generation: GENERATION, asOf: new Date(anchor).toISOString().slice(0, 10), people, rows };
 }
