@@ -2,40 +2,50 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const config = vi.hoisted(() => ({}));
+const firebase = vi.hoisted(() => ({ projectId:"", getApp:vi.fn() }));
 vi.mock("../../src/config/env.js", () => ({ env: config }));
-import { approvedMainDemo } from "../../src/services/emergency-gemini.js";
+vi.mock("../../src/config/firebase.js", () => ({ getFirebaseApp:firebase.getApp }));
+import { approvedResponderProject, requireResponderGeminiAccess } from "../../src/services/emergency-gemini.js";
 
-const project = "invented-demo-project";
-const hosts = ["K_SERVICE","VERCEL","AWS_LAMBDA_FUNCTION_NAME","FUNCTION_TARGET","GAE_ENV"];
+const project = "onemed-8fdcc";
 beforeEach(() => {
   Object.assign(config, {
     nodeEnv:"development", host:"localhost", persistence:"firestore",
-    authProvider:"firebase", firebaseProjectId:project,
+    authProvider:"firebase", firebaseProjectId:project, isTest:false,
   });
-  vi.stubEnv("EMERGENCY_AI_SYNTHETIC_DEMO", "1");
-  vi.stubEnv("EMERGENCY_AI_SYNTHETIC_FIREBASE_PROJECT", project);
-  for (const key of hosts) vi.stubEnv(key, "");
+  firebase.projectId=project;
+  firebase.getApp.mockReturnValue({options:{projectId:project}});
+  vi.stubEnv("GEMINI_API_KEY","synthetic-no-network-key");
 });
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
-describe("approved main-build synthetic demo boundary", () => {
-  it("is available to the named local synthetic development project", () => {
-    expect(approvedMainDemo()).toBe(true);
+describe("owner-authorized fictional Firebase responder boundary", () => {
+  it("is available under ordinary local configuration without any demo settings", () => {
+    expect(approvedResponderProject()).toBe(true);
+    expect(() => requireResponderGeminiAccess("fixture-not-registered")).not.toThrow();
   });
+  it.each(["VERCEL","K_SERVICE","AWS_LAMBDA_FUNCTION_NAME","FUNCTION_TARGET","GAE_ENV"])(
+    "is available in normal hosted production under %s", key => {
+      config.nodeEnv="production"; config.host="0.0.0.0"; vi.stubEnv(key,"test-managed-host");
+      expect(approvedResponderProject()).toBe(true);
+    });
   it.each([
-    ["explicit demo opt-in unset", "EMERGENCY_AI_SYNTHETIC_DEMO", ""],
-    ["explicit project unset", "EMERGENCY_AI_SYNTHETIC_FIREBASE_PROJECT", ""],
-    ["different assigned project", "EMERGENCY_AI_SYNTHETIC_FIREBASE_PROJECT", "other-project"]
-  ])("does not enable Gemini: %s", (_label,key,value) => {
-    vi.stubEnv(key,value); expect(approvedMainDemo()).toBe(false);
+    ["nodeEnv","test"], ["persistence","local"], ["authProvider","local"],
+    ["firebaseProjectId","unknown-project"], ["firebaseProjectId",""]
+  ])("does not enable Gemini for %s=%s", (key,value) => {
+    config[key]=value; expect(approvedResponderProject()).toBe(false);
+    expect(() => requireResponderGeminiAccess("fixture-not-registered")).toThrow(/unavailable for this Firebase project/);
   });
-  it.each([
-    ["nodeEnv","production"], ["nodeEnv","test"], ["host","0.0.0.0"],
-    ["persistence","local"], ["authProvider","local"]
-  ])("does not enable the main demo for %s=%s", (key,value) => {
-    config[key]=value; expect(approvedMainDemo()).toBe(false);
+  it("does not trust a different initialized Firebase app", () => {
+    firebase.getApp.mockReturnValue({options:{projectId:"other-project"}});
+    expect(approvedResponderProject()).toBe(false);
   });
-  it.each(hosts)("does not enable the main demo on managed host %s", key => {
-    vi.stubEnv(key, "test-host-marker"); expect(approvedMainDemo()).toBe(false);
+  it("fails closed if Firebase app initialization is unavailable", () => {
+    firebase.getApp.mockImplementation(() => {throw Error("synthetic Firebase initialization error");});
+    expect(approvedResponderProject()).toBe(false);
+  });
+  it("requires the ordinary server-side Gemini key", () => {
+    vi.stubEnv("GEMINI_API_KEY","");
+    expect(() => requireResponderGeminiAccess("fixture-not-registered")).toThrow(/unavailable/);
   });
 });

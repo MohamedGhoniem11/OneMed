@@ -1,4 +1,4 @@
-/** Google Gemini only, for the explicitly synthetic OneMed demonstration/evaluation.
+/** Google Gemini only, for OneMed's owner-confirmed fictional-data project and isolated evaluations.
  * Google's ordinary API terms do not authorize serving clinical emergencies.
  * No provider substitution, request bodies, credentials, or identifiers in logs.
  */
@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { env } from "../config/env.js";
+import { getFirebaseApp } from "../config/firebase.js";
 import { httpError } from "../utils/http-error.js";
 import { emergencySystemV1 } from "./emergency-system.v1.js";
 
@@ -30,16 +31,21 @@ export function registerSyntheticResponder(token) {
   if (!syntheticTestMode() || typeof token !== "string" || !/^om_(?:em|nfc)_v3_/u.test(token)) throw unavailable();
   fixtures.add(keyOf(token));
 }
-export function approvedMainDemo() {
-  const approved = process.env.EMERGENCY_AI_SYNTHETIC_FIREBASE_PROJECT?.trim();
-  return env.nodeEnv === "development" && ["localhost","127.0.0.1","::1"].includes(env.host?.toLowerCase()) &&
-    !["K_SERVICE","VERCEL","AWS_LAMBDA_FUNCTION_NAME","FUNCTION_TARGET","GAE_ENV"].some(k => !!process.env[k]) &&
-    env.persistence === "firestore" && env.authProvider === "firebase" && process.env.EMERGENCY_AI_SYNTHETIC_DEMO === "1" &&
-    Boolean(approved) && approved === env.firebaseProjectId;
+// The owner explicitly confirmed that this exact Firebase project contains fictional data.
+// Use the ordinary application route on local and hosted builds, without demo configuration.
+// Do not infer permission to send another project's records, even with a valid Gemini key.
+const authorizedFirebaseProject = "onemed-8fdcc";
+export function approvedResponderProject() {
+  if (!["development", "production"].includes(env.nodeEnv) || env.persistence !== "firestore" ||
+      env.authProvider !== "firebase" || env.firebaseProjectId !== authorizedFirebaseProject) return false;
+  try {
+    // Verify the initialized app too: an existing Firebase Admin app could have been reused.
+    return getFirebaseApp().options.projectId === authorizedFirebaseProject;
+  } catch { return false; }
 }
-export function requireSyntheticGemini(token) {
-  if (!approvedMainDemo() && !(syntheticTestMode() && fixtures.has(keyOf(token)))) {
-    throw httpError(501, "Emergency AI is available in the synthetic demonstration only.");
+export function requireResponderGeminiAccess(token) {
+  if (!approvedResponderProject() && !(syntheticTestMode() && fixtures.has(keyOf(token)))) {
+    throw httpError(501, "Emergency assistant unavailable for this Firebase project. Use Quick Answers or call 123.");
   }
   if (!process.env.GEMINI_API_KEY?.trim()) throw unavailable();
 }

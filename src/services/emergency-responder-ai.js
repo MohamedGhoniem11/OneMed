@@ -6,7 +6,7 @@ import { auditRequest } from "./audit.service.js";
 import { publicFirstAidCards } from "../data/public-first-aid-cards.js";
 import { readResponderAccess, recheckResponder, reserveResponderTurn } from "./emergency-responder-access.js";
 import { readResponderHistory, sealResponderHistory } from "./emergency-responder-history.js";
-import { requireSyntheticGemini, geminiAnswerDeltas, RESPONDER_MODEL } from "./emergency-gemini.js";
+import { requireResponderGeminiAccess, geminiAnswerDeltas, RESPONDER_MODEL } from "./emergency-gemini.js";
 
 const supportingNotes = Object.entries(publicFirstAidCards).map(([topic,card]) => ({
   topic, steps:card.en("123"),
@@ -43,7 +43,7 @@ export async function runEmergencyTypedTurn(token, message, {req, language = "en
   await reserveResponderTurn(access);
   signal.throwIfAborted();
   onReady?.();
-  requireSyntheticGemini(token);
+  requireResponderGeminiAccess(token);
   const question = withoutIdentifiers(message.trim());
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(52000)]);
   const verify = async () => {
