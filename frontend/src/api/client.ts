@@ -97,13 +97,31 @@ export async function adminAuditCsv(path: string, signal?: AbortSignal, retried 
   return response;
 }
 
-export async function completeAccountLink(kind: 'invite' | 'reset', tokenValue: string, password: string, temporaryPassword?: string) {
-  const path = kind === 'invite' ? '/auth/accept-invite' : '/auth/complete-password-reset';
-  const result = await http<{ accepted?: boolean; reset?: boolean }>(path, {
-    method: 'POST', body: JSON.stringify({ token: tokenValue, password, ...(kind === 'invite' && temporaryPassword && { temporaryPassword }) }), credentials: 'omit',
+export type RecoveryRequestKind = 'password' | 'pin' | 'both';
+export async function submitRecoveryRequest(email:string,kind:RecoveryRequestKind,signal:AbortSignal) {
+  const result=await http<{accepted?:boolean;statusCode?:string}>('/auth/recovery-requests',{
+    method:'POST',body:JSON.stringify({email,kind}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal,
+  });
+  if(result.accepted!==true||typeof result.statusCode!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(result.statusCode))throw new ApiError(502,'Request not confirmed.');
+  return result.statusCode;
+}
+export async function lookupRecoveryRequest(statusCode:string,signal:AbortSignal) {
+  const result=await http<{state?:unknown}>('/auth/recovery-requests/status',{
+    method:'POST',body:JSON.stringify({statusCode}),credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal,
+  });
+  if(result.state!=='received'&&result.state!=='closed')throw new ApiError(502,'Status not confirmed.');
+  return result.state;
+}
+
+export async function completeAccountLink(kind: 'invite' | 'reset' | 'pin', tokenValue: string, password: string, temporaryPassword?: string) {
+  const path = kind === 'invite' ? '/auth/accept-invite' : kind === 'pin' ? '/auth/complete-pin-reset' : '/auth/complete-password-reset';
+  const body = kind === 'pin' ? { token:tokenValue, currentPassword:password }
+    : { token:tokenValue, password, ...(kind === 'invite' && temporaryPassword && { temporaryPassword }) };
+  const result = await http<{ accepted?: boolean; reset?: boolean; next?: string }>(path, {
+    method: 'POST', body: JSON.stringify(body), credentials: 'omit',
     referrerPolicy: 'no-referrer', cache: 'no-store',
   });
-  if ((kind === 'invite' ? result.accepted : result.reset) !== true) {
+  if ((kind === 'invite' ? result.accepted : result.reset) !== true || (kind !== 'invite' && result.next !== 'login')) {
     throw new ApiError(502, 'Completion could not be confirmed.');
   }
 }
@@ -434,7 +452,7 @@ export async function mutate<T>(fn: (db: ReturnType<typeof loadDB>) => T): Promi
 }
 // ---------------- Emergency access: authoritative server responses only ----------------
 export interface EmergencyPrivacyChoices {
-  showInitials: boolean; showBloodType: boolean; showAllergies: boolean; showConditions: boolean;
+  showFullName: boolean; showInitials: boolean; showBloodType: boolean; showAllergies: boolean; showConditions: boolean;
   showMedications: boolean; showContacts: boolean; showPhysician: boolean; aiChatbotEnabled: boolean;
 }
 export interface EmergencyPrivacySnapshot {

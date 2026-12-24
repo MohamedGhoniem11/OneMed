@@ -40,8 +40,26 @@ export function searchAccounts(filters: AccountFilters, cursor: string | undefin
 export function setAccountStatus(accountId: string, status: 'active' | 'inactive', signal?: AbortSignal) {
   return adminApi<{ user: Account }>('/admin/accounts/status', { method: 'POST', body: { accountId, status }, signal });
 }
-export function issueReset(accountId: string, signal?: AbortSignal) {
-  return adminApi<ResetReceipt>('/admin/accounts/password-reset', { method: 'POST', body: { accountId }, signal });
+export type RecoveryKind = 'reset' | 'pin';
+export type RecoveryReason = 'forgotten' | 'suspected_compromise' | 'owner_request';
+export type RecoveryRequestState = 'pending' | 'resolved' | 'dismissed';
+export type RecoveryRequest = { id:string; email:string; kind:'password'|'pin'|'both'; state:RecoveryRequestState; createdAt:string; updatedAt:string; account:Account|null };
+export async function listRecoveryRequests(state:RecoveryRequestState,cursor:string|undefined,signal:AbortSignal) {
+  const q=new URLSearchParams({state,limit:'20',...(cursor&&{startAfter:cursor})});
+  const result=await adminApi<{requests:RecoveryRequest[];nextCursor:string|null}>('/admin/accounts/recovery-requests?'+q,{signal});
+  if(!Array.isArray(result.requests))throw new Error('Invalid recovery inbox');
+  return result;
+}
+export async function reviewRecoveryRequest(requestId:string,decision:Exclude<RecoveryRequestState,'pending'>,signal:AbortSignal) {
+  const result=await adminApi<{request:RecoveryRequest}>('/admin/accounts/recovery-requests/review',{
+    method:'POST',signal,body:{requestId,decision},
+  });
+  if(result.request?.id!==requestId || result.request.state!==decision)throw new Error('Review not confirmed');
+  return result.request;
+}
+export function issueRecovery(accountId: string, kind: RecoveryKind, reason: RecoveryReason, currentPassword: string, signal: AbortSignal) {
+  const route = kind === 'pin' ? '/admin/accounts/pin-reset' : '/admin/accounts/password-reset';
+  return adminApi<ResetReceipt>(route, { method:'POST', body:{ accountId, reason, currentPassword }, signal });
 }
 export function assignAdmin(accountId: string, role: AdminOrganizationRole, organizationId: string, signal?: AbortSignal) {
   return adminApi<{ user: Account }>('/admin/accounts/organization-admin', {
@@ -73,7 +91,7 @@ export const AUDIT_ACTION_OPTIONS = [
   'login_success','login_failed','logout','mfa_enabled','user_activated','user_deactivated','user_role_changed',
   'organization_created','organization_status_changed','organization_permissions_updated','organization_admin_assigned',
   'hospital_doctor_invited','hospital_doctor_deactivated','hospital_roster_reassigned',
-  'password_reset_issued','password_reset_completed','account_invite_issued','account_invite_accepted',
+  'password_reset_issued','password_reset_completed','password_reset_unconfirmed','pin_reset_issued','pin_reset_completed','recovery_request_resolved','recovery_request_dismissed','account_invite_issued','account_invite_accepted',
   'integration_push_allowed','integration_push_blocked',
 ] as const;
 

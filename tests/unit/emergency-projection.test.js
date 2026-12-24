@@ -19,7 +19,7 @@ describe("minimized emergency projection", () => {
     const view = projectEmergency(sample);
     expect(view.visible).toEqual({});
     expect(view.settings).toEqual(DEFAULT_PRIVACY);
-    expect(Object.keys(view.settings)).toHaveLength(8);
+    expect(Object.keys(view.settings)).toHaveLength(9);
   });
 
   it("returns initials rather than full name and only independently approved clinical fields", () => {

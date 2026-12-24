@@ -244,7 +244,7 @@ describe("showcase seed isolation and HTTP entry points", () => {
     const initial = node("scripts/seed-showcase.mjs");
     expect(initial.stderr).toBe(""); expect(initial.status).toBe(0);
     const report = JSON.parse(initial.stdout);
-    expect(report).toMatchObject({ generation: GENERATION, counts: { patients: 16, users: 26, guidelineChunks: 30, recordDrafts: 1,
+    expect(report).toMatchObject({ generation: GENERATION, counts: { patients: 16, users: 26, recordDrafts: 1,
       medicationCourses: 4, recordClarifications: 2, prescriptions: 16, staffRegistrationRequests: 4 } });
     const file = path.join(data, "local-db.json"), before = await fs.readFile(file);
     const rerun = node("scripts/seed-showcase.mjs");
@@ -257,7 +257,7 @@ describe("showcase seed isolation and HTTP entry points", () => {
     for (const kind of ["authLoginPins", "userMfa", "staffRegistrationReceipts", "accountInvites"]) expect(db).not.toHaveProperty(kind);
     expect(Object.keys(db.authUsers).every(id => id.startsWith("sc2_"))).toBe(true);
     for (const u of SHOWCASE_LOGINS) expect(before.includes(Buffer.from(u.password))).toBe(false);
-    expect(Object.values(db.guidelineChunks).every(g => g.embeddingModel === "offline-256" && g.reviewStatus === "needs_physician_review")).toBe(true);
+    expect(Object.keys(db.guidelineChunks || {})).toHaveLength(0);
   });
 
   it("lets six new personas sign in and see only their own real API workflows", async () => {

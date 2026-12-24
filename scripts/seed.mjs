@@ -1,8 +1,6 @@
 import { ASSIGNMENT_STATE, ORDER_STATUS } from "../src/constants/pharmacy-order.js";
 import { EXTRACTION_STATUS, PRESCRIPTION_STATUS } from "../src/schemas/prescription.schema.js";
 import { orderConversation } from "../src/services/order-conversation.js";
-import { FIRST_AID_GUIDELINES } from "../src/data/first-aid-guidelines.js";
-import { prepareGuidelineRows } from "./seed-guidelines.mjs";
 import { buildAdminFixtures, organizationFixtureFields } from "./seed-admin-fixtures.mjs";
 import { seedAdminInvitation } from "./seed-admin-invite.mjs";
 import { buildDashboardFixtures } from "./seed-dashboard-fixtures.mjs";
@@ -12,8 +10,7 @@ import { buildDashboardFixtures } from "./seed-dashboard-fixtures.mjs";
  *
  * Populates the local store with fictional institutions, accounts for six roles,
  * patients with longitudinal clinical data, consents that let each staff role
- * perform its job, prescriptions in every fulfillment state, messages and the
- * first-aid KB with deterministic local embeddings. Every value is invented;
+ * perform its job, prescriptions in every fulfillment state, and messages. Every value is invented;
  * no real patient data is used. Repeat before starting the API: stable IDs skip
  * existing records, and passwords and capability links are never rotated.
  *
@@ -648,7 +645,7 @@ async function seed() {
   const users = [...SYNTHETIC.users, ...adminFixtures.users];
   const { inspectSeedAudit, seedAdminAudit } = await import("./seed-admin-audit.mjs");
   const addSyntheticHistory = await inspectSeedAudit(store);
-  const report = { institutions: 0, users: 0, patients: 0, doctors: 0, pharmacies: 0, prescriptions: 0, records: 0, consents: 0, guidelineChunks: 0, skipped: 0 };
+  const report = { institutions: 0, users: 0, patients: 0, doctors: 0, pharmacies: 0, prescriptions: 0, records: 0, consents: 0, skipped: 0 };
   const demoPatient = "user_patient_1";
 
   // Check every demo identity before doing any writes. Never repurpose an
@@ -823,18 +820,6 @@ async function seed() {
         report[collection] = (report[collection] || 0) + 1;
         return row;
       }));
-  }
-
-  const { offlineEmbedding } = await import("../src/services/llm.service.js");
-  const guidelineRows = await prepareGuidelineRows(
-    FIRST_AID_GUIDELINES, { model: "offline-256", dimensions: 256 },
-    async (texts) => texts.map(offlineEmbedding),
-  );
-  for (const row of guidelineRows) {
-    const existing = await store.get("guidelineChunks", row.id);
-    if (existing) { report.skipped += 1; continue; }
-    await store.set("guidelineChunks", row.id, { ...row, createdAt: now });
-    report.guidelineChunks += 1;
   }
 
   // Seed each capability once. Never persist or print the bearer string.

@@ -120,24 +120,33 @@ export function PlatformOrganizationsPage() {
       <Plus size={17} aria-hidden="true" /> {copy.create}
     </button>
   }>
-    <div className="admin-toolbar orgs-toolbar">
-      <div className="tabs orgs-tabs">
+    <div className="orgs-toolbar">
+      <div className="tabs orgs-tabs" role="group" aria-label={copy.typeGroup}>
         {organizationTypes.map(value => <button type="button" key={value} className={'tab' + (type === value ? ' active' : '')}
           aria-pressed={type === value} onClick={() => navigate(value, selectedStatus)}>{copy.kinds[value]}</button>)}
       </div>
-      <div className="tabs orgs-tabs"><button type="button" className={"tab" + (!review ? " active" : "")} aria-pressed={!review} onClick={() => navigate(type, selectedStatus, false)}>{copy.list}</button><button type="button" className={"tab" + (review ? " active" : "")} aria-pressed={review} onClick={() => navigate(type, selectedStatus, true)}>{copy.pendingTitle}</button></div>{!review && <Field label={copy.statusFilter}>
-        <select className="input" value={selectedStatus ?? ''} onChange={e => navigate(type, organizationStatuses.find(s => s === e.target.value))}>
-          <option value="">{copy.allStatuses}</option>
-          {organizationStatuses.map(item => <option key={item} value={item}>{copy.status[item]}</option>)}
-        </select>
-      </Field>}
+      <div className="tabs orgs-tabs" role="group" aria-label={copy.viewGroup}>
+        <button type="button" className={'tab' + (!review ? ' active' : '')} aria-pressed={!review}
+          onClick={() => navigate(type, selectedStatus, false)}>{copy.list}</button>
+        <button type="button" className={'tab' + (review ? ' active' : '')} aria-pressed={review}
+          onClick={() => navigate(type, selectedStatus, true)}>{copy.pendingTitle}</button>
+      </div>
     </div>
     <form className="orgs-account-search" onSubmit={event => { event.preventDefault(); setQ(search.trim()); }}>
       <Field label={copy.searchLabel}>
         <input type="search" className="input" maxLength={120} dir="auto" value={search} onChange={event => setSearch(event.target.value)} />
       </Field>
-      <button type="submit" className="btn outline">{copy.searchButton}</button>
-      {(search || q) && <button type="button" className="btn outline" onClick={() => { setSearch(''); setQ(''); }}>{copy.clearSearch}</button>}
+      <Field label={copy.statusFilter}>
+        <select className="input" disabled={review} value={review ? 'pending' : (selectedStatus ?? '')}
+          onChange={event => navigate(type, organizationStatuses.find(item => item === event.target.value))}>
+          <option value="">{copy.allStatuses}</option>
+          {organizationStatuses.map(item => <option key={item} value={item}>{copy.status[item]}</option>)}
+        </select>
+      </Field>
+      <div className="orgs-search-actions">
+        <button type="submit" className="btn outline">{copy.searchButton}</button>
+        {(search || q) && <button type="button" className="btn outline" onClick={() => { setSearch(''); setQ(''); }}>{copy.clearSearch}</button>}
+      </div>
     </form>
     {notice && <p className="orgs-notice" role="status">{notice}</p>}
     <OrganizationPanel key={review ? 'review' : 'directory'} type={type} status={review ? 'pending' : selectedStatus}

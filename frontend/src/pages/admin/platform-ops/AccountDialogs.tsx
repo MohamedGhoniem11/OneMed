@@ -1,12 +1,14 @@
 import { useCallback, useId, useState, type FormEvent } from 'react';
 import { AdminDialog, AdminProblem } from '../shared';
+import { useRecoveryCopy } from '../../../auth/recovery-copy';
+import type { RecoveryKind } from './api';
 import { Empty, Field, Skeleton } from '../../../components/ui';
 import { organizationChoices, organizationRole, type Account } from './api';
 import { useFacilityCopy } from '../../public-ui/facility-copy';
 import { useOpsCopy } from './copy';
 import { useOpsCursor, useOpsRead } from './useOpsRead';
 
-export type AccountCommand = 'deactivate' | 'reactivate' | 'reset';
+export type AccountCommand = 'deactivate' | 'reactivate';
 export type AccountGate = 'self' | 'last' | 'tenant' | null;
 export function statusGate(account: Account, viewer: string, confirmedPeerAdmins: boolean): AccountGate {
   if (!viewer || viewer === account.id) return 'self';
@@ -15,11 +17,12 @@ export function statusGate(account: Account, viewer: string, confirmedPeerAdmins
   return null;
 }
 
-export function AccountDetails({ account, viewer, confirmedPeerAdmins, onClose, onChoose, onAssign }: {
+export function AccountDetails({ account, viewer, confirmedPeerAdmins, onClose, onChoose, onAssign, onRecover }: {
   account: Account; viewer: string; confirmedPeerAdmins: boolean; onClose: () => void;
-  onChoose: (command: AccountCommand) => void; onAssign: () => void;
+  onChoose: (command: AccountCommand) => void; onAssign: () => void; onRecover: (kind:RecoveryKind) => void;
 }) {
   const c=useFacilityCopy();
+  const r=useRecoveryCopy();
   const { text: w, roleName, statusName, instant } = useOpsCopy();
   const gate = statusGate(account, viewer, confirmedPeerAdmins);
   const statusCommand = account.status === 'active' ? 'deactivate' : account.status === 'inactive' ? 'reactivate' : null;
@@ -38,13 +41,16 @@ export function AccountDetails({ account, viewer, confirmedPeerAdmins, onClose, 
           ? (account.organizationAdmin ? w.organizationAdmin : w.member) : w.unassigned}</dd></div>
       </dl>
       {blockedNote && <p className="alert amber">{blockedNote}</p>}
+      {gate === 'self' && <p className="muted">{r.selfHelp}</p>}
       <div className="platform-ops-actions">
         {statusCommand && <button type="button" className={statusCommand === 'deactivate' ? 'btn danger' : 'btn outline'}
           disabled={gate !== null} onClick={() => onChoose(statusCommand)}>
           {statusCommand === 'deactivate' ? w.deactivate : w.reactivate}
         </button>}
-        {viewer !== account.id && account.role !== 'admin' && account.status === 'active'
-          && <button type="button" className="btn outline" onClick={() => onChoose('reset')}>{w.reset}</button>}
+        {viewer && viewer !== account.id && account.status === 'active' && <>
+          <button type="button" className="btn outline" onClick={() => onRecover('reset')}>{r.passwordLink}</button>
+          <button type="button" className="btn outline" onClick={() => onRecover('pin')}>{r.pinLink}</button>
+        </>}
         {viewer !== account.id && account.status === 'active' && organizationRole(account.role) && !account.organizationAdmin
           && <button type="button" className="btn outline" onClick={onAssign}>{w.assign}</button>}
         <button type="button" className="btn outline" onClick={onClose}>{w.close}</button>
@@ -64,7 +70,7 @@ export function AccountConfirmation({ command, busy, failed, onCancel, onConfirm
       onClick={onConfirm} disabled={busy || failed} aria-busy={busy}>{title}</button>
   </>}>
     <div className="platform-ops-dialog-body">
-      <p>{command === 'deactivate' ? w.deactivateDetail : command === 'reactivate' ? w.reactivateDetail : w.resetDetail}</p>
+      <p>{command === 'deactivate' ? w.deactivateDetail : w.reactivateDetail}</p>
       {failed && <AdminProblem message={w.updateFailure}/>}
     </div>
   </AdminDialog>;

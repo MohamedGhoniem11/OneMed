@@ -38,35 +38,11 @@ beforeAll(async () => {
   });
 });
 
-it("returns only source metadata for a pending Arabic public match and never embeds the public question", async () => {
+it("retired public scope cannot retrieve legacy stored guidance or call embeddings", async () => {
   vi.mocked(embed).mockClear();
-  const result = await retrieveGuidelines("الشخص عنده تشنجات", { language: "ar", scope: "public-first-aid" });
-  expect(result.topic).toBe("seizure");
-  expect(result.hits).toEqual([]);
-  expect(result.references).toMatchObject([{ id: "pending-arabic-source", reviewStatus: "needs_physician_review" }]);
-  expect(result.references[0]).not.toHaveProperty("text");
+  const result = await retrieveGuidelines("seizure", { scope: "public-first-aid", allowExternalEmbedding: true });
+  expect(result).toMatchObject({ hits: [], references: [], topic: null });
   expect(embed).not.toHaveBeenCalled();
-});
-
-it("matches the attached Arabic preposition in a specific nosebleed question without exposing draft text", async () => {
-  const options = { language: "ar", scope: "public-first-aid" };
-  const result = await retrieveGuidelines("ما الإسعافات الأولية لنزيف الأنف؟", options);
-  expect(result).toMatchObject({
-    topic: "nosebleed", hits: [], references: [{ id: "pending-arabic-nosebleed", reviewStatus: "needs_physician_review" }],
-  });
-  expect(result.references[0]).not.toHaveProperty("text");
-  const anatomy = await retrieveGuidelines("ما وظيفة الأنف؟", options);
-  const unspecified = await retrieveGuidelines("نزيف", options);
-  expect(anatomy.topic).toBeNull();
-  expect(unspecified.topic).toBe("severe-bleeding");
-});
-
-it("matches the corpus's Arabic heat-stroke phrase without exposing draft text", async () => {
-  const result = await retrieveGuidelines("ضربة حرارة", { language: "ar", scope: "public-first-aid" });
-  expect(result).toMatchObject({
-    topic: "heat-stroke", hits: [], references: [{ id: "pending-arabic-heat-stroke", reviewStatus: "needs_physician_review" }],
-  });
-  expect(result.references[0]).not.toHaveProperty("text");
 });
 
 it("uses bilingual lexical ranking if embeddings are weak or stale and embedding sends only a known label", async () => {

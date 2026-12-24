@@ -64,9 +64,11 @@ describe("patient-only first-aid preparation", () => {
     const hiddenNotes = await api.post(privateUrl).set("Authorization", a.auth).send(consent).expect(200);
     expect(hiddenNotes.body.topics).toHaveLength(2);
     for (const input of [{ preset: "seizure" }, { message: "Do they have epilepsy?" }, { message: "What are their chronic conditions?" }]) {
-      const q = await publicAsk(qr.token, input).expect(200);
-      const tag = await publicAsk(nfc.token, input).expect(200);
-      expect(q.body).toEqual(tag.body);
+      const status = input.preset ? 200 : 501;
+      const q = await publicAsk(qr.token, input).expect(status);
+      const tag = await publicAsk(nfc.token, input).expect(status);
+      if (input.preset) expect(q.body).toEqual(tag.body);
+      else { expect(q.body).not.toHaveProperty("text"); expect(tag.body).not.toHaveProperty("text"); }
     }
     await revokeWearables(a.id);
     await publicAsk(qr.token, { preset: "seizure" }).expect(404);

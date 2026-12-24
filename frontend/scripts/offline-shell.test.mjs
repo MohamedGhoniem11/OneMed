@@ -29,7 +29,7 @@ function load(cacheControl = '') {
 test('offline shell never intercepts authenticated, capability, query-bearing or external requests',()=>{
   const {request,writes}=load();
   for(const route of ['/app/patient/records?record=fixture','/app/pharmacy','/api/records','/api',
-    '/emergency/fixture','/nfc/fixture','/qr/fixture','/f/fixture','/accept-invite','/reset-password',
+    '/emergency/fixture','/emergency-audio/legacy.mp3','/nfc/fixture','/qr/fixture','/f/fixture','/accept-invite','/reset-password',
     '/assets/index-AB12CD34.js?ignored=fixture','https://other.example.com/index.html']){
     assert.equal(request(route),undefined,route);
   }

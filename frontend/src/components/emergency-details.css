@@ -24,7 +24,7 @@
 }
 .medical-id__badge svg, .medical-id__call svg, .medical-id__panel h2 svg, .medical-id__panel h4 svg { flex: none; }
 .medical-id__badge svg { color: var(--status-info-line); }
-.medical-id__initials {
+.medical-id__initials, .medical-id__shared-name {
   margin: var(--space-2) 0 0;
   display: grid;
   justify-items: start;
@@ -34,7 +34,8 @@
   line-height: 1.2;
 }
 .medical-id__initials-label { color: var(--on-dark); font-size: var(--text-label); font-weight: var(--weight-medium); }
-.medical-id__initials bdi { unicode-bidi: isolate; }
+.medical-id__initials bdi, .medical-id__shared-name bdi { unicode-bidi: isolate; max-inline-size: 100%; }
+.medical-id__shared-name bdi + bdi { font-size: var(--text-body); font-weight: var(--weight-medium); }
 .medical-id__note { margin: var(--space-2) 0 0; color: color-mix(in srgb, var(--on-dark) 88%, var(--navy-900)); font-size: var(--text-label); }
 .medical-id__blood {
   display: grid;
@@ -293,6 +294,14 @@
   background: var(--surface-muted);
   color: var(--ink);
 }
+.first-aid-dialog .medical-id-page__reply { line-height: 1.6; }
+.first-aid__basis, .first-aid__privacy { display: block; margin-block-end: var(--space-2); color: var(--muted); font-size: var(--text-label); }
+.first-aid__privacy { margin-block-start: var(--space-2); }
+.first-aid__speech-source { display:block; color:var(--muted); font-size:var(--text-label); margin-block-start:var(--space-1); }
+.first-aid__fallback, .first-aid__general { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-2); }
+.first-aid__general > div { flex-basis: 100%; }
+.first-aid__general .first-aid__call { background: var(--status-danger); color: var(--on-dark); }
+.first-aid__fallback .btn, .first-aid__general .btn { min-block-size: 44px; }
 .first-aid-dialog .msg.me { justify-self: end; background: var(--navy); color: var(--on-dark); border-color: var(--navy); }
 .first-aid__speaker { display: block; margin-block-end: var(--space-1); font-size: var(--text-label); color: var(--teal); }
 .first-aid-dialog .me .first-aid__speaker { color: var(--on-dark); }

@@ -1,3 +1,4 @@
+import { SecretInput } from '../components/SecretInput';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -69,13 +70,13 @@ function PinSettings() {
           <button className="btn outline" onClick={()=>edit('disable')}>{c.disable}</button>
         </>}
       </div> : <form onSubmit={submit}>
-        <Field label={c.current}><input type="password" className="input" name="currentPassword" maxLength={128}
+        <Field label={c.current}><SecretInput className="input" name="currentPassword" maxLength={128}
           autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></Field>
         {action !== 'disable' && <>
-          <Field label={c.newPin} hint={c.hint}><input type="password" dir="ltr" className="input" name="newPin"
+          <Field label={c.newPin} hint={c.hint}><SecretInput secretKind="pin" dir="ltr" className="input" name="newPin"
             autoComplete="off" inputMode="numeric" minLength={6} maxLength={12} required
             value={pin} onChange={e=>setPin(pinDigits(e.target.value))}/></Field>
-          <Field label={c.confirm}><input type="password" dir="ltr" className="input" name="confirmPin"
+          <Field label={c.confirm}><SecretInput secretKind="pin" dir="ltr" className="input" name="confirmPin"
             autoComplete="off" inputMode="numeric" minLength={6} maxLength={12} required
             value={confirmation} onChange={e=>setConfirmation(pinDigits(e.target.value))}/></Field>
         </>}

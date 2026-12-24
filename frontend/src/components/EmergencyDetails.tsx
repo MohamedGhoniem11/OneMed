@@ -1,6 +1,7 @@
 import { AlertTriangle, Bot, Droplet, HeartPulse, Phone } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { normalizeFullName, validFullName } from '../../../shared/person-names.js';
 import { medicalIdCopy, responderLanguage } from './medical-id-copy';
 import './emergency-details.css';
 
@@ -11,6 +12,7 @@ interface EmergencyContact {
 }
 
 export interface EmergencyDetailsData {
+  sharedName?: { en?: string; ar?: string } | null;
   initials?: string | null;
   bloodGroup?: string | null;
   allergies?: string[] | null;
@@ -59,12 +61,17 @@ export function EmergencyDetails({visible, preview = false, emergencyNumber}: {
   visible: EmergencyDetailsData; preview?: boolean; emergencyNumber?: string;
 }) {
   const { i18n } = useTranslation();
-  const copy = medicalIdCopy[responderLanguage(i18n.language)];
+  const language = responderLanguage(i18n.language);
+  const copy = medicalIdCopy[language];
   const titleId = useId();
   const Title = preview ? 'h3' : 'h1';
   const Heading = preview ? 'h4' : 'h2';
   const number = emergencyCallNumber(emergencyNumber);
   const bloodType = typeof visible.bloodGroup === 'string' && /^(?:A|B|AB|O)[+-]$/.test(visible.bloodGroup) ? visible.bloodGroup : null;
+  const spellings = (language === 'ar' ? ['ar', 'en'] as const : ['en', 'ar'] as const).flatMap(lang => {
+    const value = visible.sharedName?.[lang];
+    return typeof value === 'string' && validFullName(value, lang) ? [{lang, value:normalizeFullName(value)}] : [];
+  });
   const postedInitials = nonblank(visible.initials);
   const initials = postedInitials && /^\p{L}(?:\.\p{L})?$/u.test(postedInitials) ? postedInitials : null;
   const allergies = asList(visible.allergies);
@@ -98,7 +105,11 @@ export function EmergencyDetails({visible, preview = false, emergencyNumber}: {
     <header className="medical-id__banner">
       <div className="medical-id__identity">
         <Title className="medical-id__badge"><HeartPulse size={20} aria-hidden="true"/>{copy.title}</Title>
-        {initials && <p className="medical-id__initials"><span className="medical-id__initials-label">{copy.initials}</span><bdi dir="auto">{initials}</bdi></p>}
+        {spellings.length > 0 && <p className="medical-id__shared-name" translate="no">
+          <span className="medical-id__initials-label">{copy.patientName}</span>
+          {spellings.map(({lang, value}) => <bdi key={lang} lang={lang} dir={lang === 'ar' ? 'rtl' : 'ltr'}>{value}</bdi>)}
+        </p>}
+        {spellings.length === 0 && initials && <p className="medical-id__initials"><span className="medical-id__initials-label">{copy.initials}</span><bdi dir="auto">{initials}</bdi></p>}
         <p className="medical-id__note">{copy.shared}</p>
       </div>
       {bloodType && <div className="medical-id__blood">

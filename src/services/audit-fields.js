@@ -14,6 +14,7 @@ const eventTypes = new Set([
 const eventActions = new Set([
   ...HOSPITAL_AUDIT_EVENTS,
   "account_invite_accepted", "account_invite_issued", "password_changed", "password_reset_completed", "password_reset_issued",
+  "password_reset_unconfirmed", "pin_reset_issued", "pin_reset_completed", "recovery_request_resolved", "recovery_request_dismissed",
   "organization_admin_assigned", "user_role_changed", "integration_push_allowed", "integration_push_blocked",
   "account_registered", "ai_issue_reported", "connection_qr_created", "consent_granted",
   "consent_revoked", "conversation_hidden", "conversation_opened", "deletion_completed",
@@ -47,6 +48,7 @@ const states = [
   "expired", "accessible", "needs_review", "published", "removed_soft",
 ];
 const labels = {
+  reason: ["owner_request", "forgotten", "suspected_compromise"],
   from: states,
   to: states,
   status: states,

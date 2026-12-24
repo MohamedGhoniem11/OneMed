@@ -14,14 +14,31 @@ export function StudioPrivacy({ state, copy, online }: {
 }) {
   const { t } = useTranslation();
   const hint = useId();
+  const nameId = useId();
   const privacy = state.privacy;
   if (!privacy) return null;
 
   return <div className="studio-columns">
     <Card title={copy.privacy} className="studio-privacy">
       <p className="muted" id={hint}>{copy.privacyHint}</p>
+      <label className="studio-name-choice" htmlFor={nameId}>{copy.nameVisibility}
+        <select id={nameId} className="input" disabled={!online} aria-describedby={nameId + '-hint'}
+          value={(state.changes.showFullName ?? privacy.settings.showFullName) ? 'full' :
+            (state.changes.showInitials ?? privacy.settings.showInitials) ? 'initials' : 'hidden'}
+          onChange={event => {
+            const choice = event.currentTarget.value;
+            if (choice === 'hidden' || choice === 'initials' || choice === 'full') state.chooseName(choice);
+          }}>
+          <option value="hidden">{copy.hideName}</option>
+          <option value="initials">{copy.showInitials}</option>
+          <option value="full">{copy.showFullName}</option>
+        </select>
+      </label>
+      <small id={nameId + '-hint'} className="muted">{copy.shareNameHint}</small>
+      {!state.pending && privacy.settings.showFullName && (!privacy.visible.sharedName?.en || !privacy.visible.sharedName?.ar) &&
+        <p><a href="/app/patient/settings">{copy.addName}</a></p>}
       <div className="studio-switches" role="group" aria-label={copy.privacy} aria-describedby={hint}>
-        {privacyKeys.map(key => <Switch key={key} className="studio-switch" label={copy[key]}
+        {privacyKeys.filter(key => key !== 'showFullName' && key !== 'showInitials').map(key => <Switch key={key} className="studio-switch" label={copy[key]}
           checked={state.changes[key] ?? privacy.settings[key] ?? false} disabled={!online}
           onChange={enabled => state.choose(key, enabled)}/>)}
       </div>

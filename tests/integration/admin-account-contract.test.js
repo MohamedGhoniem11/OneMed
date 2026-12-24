@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { getStore } from "../../src/store/index.js";
 import {
-  api, assertNoStore, bearer, fixtureAccount, fixtureSession, login, nextCredential, receiptToken,
+  api, assertNoStore, bearer, credential, fixtureAccount, fixtureSession, login, nextCredential, receiptToken,
 } from "../fixtures/plan08-admin.js";
 
 let first;
@@ -11,7 +11,7 @@ let firstSession;
 let secondSession;
 
 beforeAll(async () => {
-  first = await fixtureAccount("p08_sys_first", "admin");
+  first = await fixtureAccount("p08_sys_first", "admin", { withPassword: true });
   second = await fixtureAccount("p08_sys_second", "admin");
   patient = await fixtureAccount("p08_sys_patient", "patient", { withPassword: true });
   firstSession = await fixtureSession(first);
@@ -35,7 +35,7 @@ describe("Plan 08 platform account workflows", () => {
     await api.get("/api/notifications").set(bearer(previousSession)).expect(200);
 
     const start = () => api.post("/api/admin/accounts/password-reset")
-      .set(bearer(firstSession)).send({ accountId: patient.id }).expect(201);
+      .set(bearer(firstSession)).send({ accountId: patient.id, currentPassword: credential, reason: "forgotten" }).expect(201);
     const firstReceipt = await start();
     const latestReceipt = await start();
     assertNoStore(firstReceipt);

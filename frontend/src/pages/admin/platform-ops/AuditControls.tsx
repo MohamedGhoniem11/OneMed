@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react';
+import { useId, type FormEvent } from 'react';
 import { Field } from '../../../components/ui';
 import { ACCOUNT_ROLES, AUDIT_ACTION_OPTIONS, SECURITY_CLASSES, type AuditFilters } from './api';
 import { useOpsCopy } from './copy';
@@ -27,6 +27,8 @@ export function AuditFiltersForm({ draft, dateError, onChange, onApply, onClear 
   onApply: (event: FormEvent<HTMLFormElement>) => void; onClear: () => void;
 }) {
   const { text: w, language, roleName, categoryName } = useOpsCopy();
+  const dateNote = useId();
+  const dateMessage = useId();
   return <form className="admin-panel platform-ops-form" onSubmit={onApply}>
     <div className="platform-ops-filter-row platform-ops-filter-row--audit">
       <Field label={w.action}>
@@ -49,13 +51,16 @@ export function AuditFiltersForm({ draft, dateError, onChange, onApply, onClear 
           {SECURITY_CLASSES.map(category => <option key={category} value={category}>{categoryName(category)}</option>)}
         </select>
       </Field>
-      <Field label={w.firstDate} hint={w.auditFilterNote}>
-        <input type="date" className="input" value={draft.from} onChange={event => onChange({ ...draft, from: event.target.value })}/>
+      <Field label={w.firstDate}>
+        <input type="date" className="input" aria-describedby={dateNote} value={draft.from} onChange={event => onChange({ ...draft, from: event.target.value })}/>
       </Field>
-      <Field label={w.lastDate} error={dateError ? w.badDates : undefined}>
-        <input type="date" className="input" value={draft.until} onChange={event => onChange({ ...draft, until: event.target.value })}/>
+      <Field label={w.lastDate}>
+        <input type="date" className="input" aria-invalid={dateError || undefined}
+          aria-describedby={dateError ? dateNote + ' ' + dateMessage : dateNote} value={draft.until} onChange={event => onChange({ ...draft, until: event.target.value })}/>
       </Field>
     </div>
+    <span className="sr-only" id={dateNote}>{w.auditFilterNote}</span>
+    {dateError && <p role="alert" className="alert red" id={dateMessage}>{w.badDates}</p>}
     <div className="platform-ops-actions">
       <button type="submit" className="btn primary">{w.apply}</button>
       <button type="button" className="btn outline" onClick={onClear}>{w.clear}</button>

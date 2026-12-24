@@ -5,14 +5,33 @@ import { useParams } from 'react-router-dom';
 import * as api from '../api/client';
 import { AssistantFailure, AssistantMetadata } from '../components/AssistantFeedback';
 import { EmergencyAssistantLaunch, EmergencyDetails, emergencyCallNumber } from '../components/EmergencyDetails';
-import { EmergencySpeechButton, generalEmergencySpeech, useEmergencySpeech, type EmergencySpeech } from '../components/EmergencySpeech';
+import { EmergencySpeechButton, useEmergencySpeech, type EmergencySpeech } from '../components/EmergencySpeech';
+import { publicQuickAnswer } from '../components/emergency-quick-text';
 import { medicalIdCopy, responderLanguage } from '../components/medical-id-copy';
 import { OneMedLogo } from '../components/OneMedLogo';
 import { Modal, Skeleton, useToast } from '../components/ui';
-import { useAssistantThread } from '../hooks/useAssistantThread';
+import { accessChanged, useResponderThread } from '../hooks/useResponderThread';
 import type { AssistantReply } from '../types';
 
 const EMERGENCY_READ_DEADLINE = 10_000;
+const aidCopy = {
+  en:{
+    ready:'Describe what happened and what you see now. You can send updates as the situation changes.',
+    urgent:'If life is in danger, call now. Don’t wait for a reply.',
+    source:'First-aid reference', policy:'Assistant boundary',
+    fallback:'Ask AI is unavailable. This is a general first-aid reference.', offline:'Saved general guidance for Egypt. No patient details are used.',
+    openOffline:'Open general quick answers', publicHelp:'General first aid only', callEgypt:'Call 123 in Egypt', close:'Close quick answers',
+    private:'The patient’s shared details may be heard by people nearby.', limit:'1,000 characters maximum.',
+  },
+  ar:{
+    ready:'قولّي حصل إيه وإيه اللي شايفه دلوقتي. لو الحالة اتغيّرت، ابعتلي هنا.',
+    urgent:'لو في خطر على الحياة، اتصل بالإسعاف دلوقتي. ما تستناش الرد.',
+    source:'إرشادات إسعافات أولية', policy:'حدود المساعد',
+    fallback:'المساعد مش متاح دلوقتي. دي إرشادات إسعافات أولية عامة.', offline:'إرشادات عامة محفوظة لمصر، من غير استخدام بيانات المريض.',
+    openOffline:'افتح الإجابات السريعة العامة', publicHelp:'إسعافات أولية عامة فقط', callEgypt:'اتصل بالإسعاف ١٢٣ في مصر', close:'اقفل الإجابات السريعة',
+    private:'الناس اللي جنبك ممكن يسمعوا البيانات اللي المريض شاركها.', limit:'الحد الأقصى ١٠٠٠ حرف.',
+  },
+};
 
 type Profile = NonNullable<Awaited<ReturnType<typeof api.emergencyProfile>>>;
 type View =
@@ -42,6 +61,7 @@ function EmergencyByToken({ token }: { token: string }) {
   }, []);
 
   useEffect(() => {
+    if (navigator.onLine === false) {setView({kind:'temporary'}); return;}
     const request = new AbortController();
     const timeout = window.setTimeout(() => {
       request.abort();
@@ -63,7 +83,13 @@ function EmergencyByToken({ token }: { token: string }) {
   useEffect(() => {
     const revalidate = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
     window.addEventListener('pageshow', revalidate);
-    return () => window.removeEventListener('pageshow', revalidate);
+    window.addEventListener('offline', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.removeEventListener('pageshow', revalidate);
+      window.removeEventListener('offline', refresh);
+      window.removeEventListener('online', refresh);
+    };
   }, [refresh]);
 
   const nextLanguage = language === 'en' ? 'ar' : 'en';
@@ -87,6 +113,7 @@ function EmergencyByToken({ token }: { token: string }) {
     <main className="medical-id-page__main" id="emergency-content" tabIndex={-1}>
       {view.kind === 'loading' && <section className="emergency-state">
         <p className="medical-id-page__local-call">{copy.callLocal}</p>
+        <a className="btn first-aid__call" href="tel:123"><Phone size={16} aria-hidden="true"/>{aidCopy[language].callEgypt}</a>
         <p role="status">{copy.loading}</p>
         <Skeleton lines={3}/>
       </section>}
@@ -98,6 +125,7 @@ function EmergencyByToken({ token }: { token: string }) {
           <p className="medical-id-page__local-call">{copy.callLocal}</p>
           {view.kind === 'temporary' && <button type="button" className="btn primary" onClick={refresh}>{t('retry')}</button>}
         </section>}
+      {(view.kind === 'temporary' || view.kind === 'unavailable') && <GeneralAidStation key={language} language={language}/>}
       {view.kind === 'ready' && view.profile.visible && <>
         <EmergencyDetails visible={view.profile.visible} emergencyNumber={view.profile.emergencyNumber}/>
         {view.profile.settings?.aiChatbotEnabled === true &&
@@ -124,18 +152,13 @@ function EmergencyAssistant({token, emergencyNumber, onAccessChange}: {
   const audio = useEmergencySpeech();
   const stopAudio = audio.stop;
   useEffect(() => { stopAudio(); }, [language, stopAudio]);
-  const {turns, busy, send, retryLast, reset} = useAssistantThread(async text => {
-    try {
-      return await api.emergencyChat(token, text, language);
-    } catch (error) {
-      if ([401,403,404,410].includes(statusOf(error) ?? 0)) onAccessChange();
-      throw error;
-    }
-  });
+  const {turns, partial, notice, busy, send, retryLast, pause, reset} = useResponderThread(token,language,onAccessChange);
+  const hasPartial = !!partial;
   useLayoutEffect(() => {
     if (open && mode === 'ask' && turns.length) revealTurn(viewport.current, latestTurn.current);
-  }, [open, mode, turns, busy]);
-  const number = emergencyCallNumber(emergencyNumber);
+  }, [open, mode, turns.length, busy, hasPartial]);
+  const number = emergencyCallNumber(emergencyNumber) ?? '123';
+  const quick = () => { stopAudio(); pause(); setMessage(''); setMode('quick'); };
   const ask = (text: string) => {
     if (!text.trim() || busy) return;
     stopAudio();
@@ -154,15 +177,16 @@ function EmergencyAssistant({token, emergencyNumber, onAccessChange}: {
         <label htmlFor={inputId}>{t('emergencyPrompt')}</label>
         <div className="first-aid__compose-row">
           <input ref={composer} id={inputId} type="text" className="input" dir="auto" autoComplete="off" enterKeyHint="send"
-            value={message} onChange={event => setMessage(event.target.value)}/>
+            value={message} maxLength={1000} onChange={event => setMessage(event.target.value)}/>
           <button type="submit" className="btn primary" aria-label={t('send')} disabled={busy || !message.trim()}>
             <Send size={17} aria-hidden="true" className="medical-id-page__send-icon"/>{t('send')}
           </button>
         </div>
+        {message.length === 1000 && <small role="status">{aidCopy[language].limit}</small>}
       </form> : undefined}>
       <div className="first-aid__modes" role="group" aria-label={t('emergencyAnswerMode')}>
         <button type="button" className="btn" aria-pressed={mode === 'quick'}
-          onClick={() => { if (mode !== 'quick') { stopAudio(); reset(); setMessage(''); setMode('quick'); } }}>
+          onClick={() => { if (mode !== 'quick') quick(); }}>
           <ClipboardList size={17} aria-hidden="true"/>{t('emergencyQuickAnswers')}
         </button>
         <button type="button" className="btn" aria-pressed={mode === 'ask'}
@@ -172,29 +196,48 @@ function EmergencyAssistant({token, emergencyNumber, onAccessChange}: {
       </div>
       <div key={mode} className="first-aid__viewport" ref={viewport} role="region" aria-label={t(mode === 'ask' ? 'emergencyAskInstead' : 'emergencyQuickAnswers')} tabIndex={0}>
         <aside className="first-aid__safety">
-          <p>{t('assistantGeneralFirstAid')}</p>
+          <p>{aidCopy[language].urgent}</p>
           {number && <a className="btn first-aid__call" href={'tel:' + number} title={t('assistantEmergencyCall',{number})}>
             <Phone size={15} aria-hidden="true"/>{copy.callNumber} <bdi dir="ltr">{number}</bdi>
           </a>}
         </aside>
-        {mode === 'quick' ? <EmergencyQuickAnswers key={language} token={token} language={language} onAccessChange={onAccessChange} onReport={report} audio={audio} viewport={viewport}/>
+        {mode === 'quick' ? <EmergencyQuickAnswers key={language} token={token} language={language} onAccessChange={onAccessChange} onReport={report} audio={audio} viewport={viewport} allowEgyptPack={number === '123'}/>
         : <>
           {turns.length === 0 && <div className="first-aid__empty">
-            <Bot size={24} aria-hidden="true"/><p>{t('emergencyAssistantScope')}</p>
+            <Bot size={24} aria-hidden="true"/><p>{aidCopy[language].ready}</p>
           </div>}
-          <div className="chat-log first-aid__log" role="log" aria-label={copy.conversation} aria-relevant="additions text">
-            {turns.map((turn,index) => <div key={index} className="first-aid__turn" ref={index === turns.length - 1 ? latestTurn : undefined}>
+          {/* Announce the first complete instruction once, not each streamed word. */}
+          <div className="sr-only" role="status" aria-atomic="true" dir="auto">{hasPartial && partial.includes('\n') ? partial.split('\n',1)[0] : ''}</div>
+          <div className="chat-log first-aid__log" role="log" aria-label={copy.conversation} aria-live="polite" aria-relevant="additions">
+            {turns.map((turn,index) => <div key={index} className="first-aid__turn" ref={index === turns.length - 1 && !hasPartial ? latestTurn : undefined}>
               <div className={`msg ${turn.role === 'user' ? 'me' : ''}`}>
                 <strong className="first-aid__speaker">{turn.role === 'user' ? copy.you : copy.aidAssistant}</strong>
-                {turn.text && <div dir="auto" className="medical-id-page__reply">{turn.text}</div>}
-                {turn.role === 'assistant' && generalEmergencySpeech(turn) && <EmergencySpeechButton
-                  id={'answer-' + index} kind="answer" text={turn.text} language={language} speechLanguage={replyLanguage(turn, language)} audio={audio}/>}
+                {turn.role === 'assistant' && !turn.error && <ModeNote mode={turn.mode} language={language}/>}
+                {turn.text && (turn.role === 'assistant' ? <ResponderText text={turn.text} language={replyLanguage(turn,language)}/> :
+                  <div dir="auto" className="medical-id-page__reply">{turn.text}</div>)}
+                {turn.role === 'assistant' && turn.text && <>
+                  {turn.scope === 'emergency_profile' && <small className="first-aid__privacy">{aidCopy[language].private}</small>}
+                  <EmergencySpeechButton id={'answer-' + index} kind="answer" text={turn.text} scope={turn.scope}
+                    language={language} speechLanguage={replyLanguage(turn,language)} audio={audio}/>
+                </>}
                 {turn.role === 'assistant' && <EmergencyReplyMetadata reply={turn}/>}
-                {turn.error && <AssistantFailure message={turn.error} retry={turn.retryable && index === turns.length - 1 ? retryLast : undefined} busy={busy}/>}
+                {(turn.error || turn.mode === 'fallback') && <>
+                  {turn.error && <AssistantFailure message={turn.error} retry={turn.retryable && index === turns.length - 1 ? retryLast : undefined} busy={busy}/>}
+                  <div className="first-aid__fallback">
+                    {!turn.error && turn.retryable && index === turns.length - 1 && <button type="button" className="btn outline" onClick={retryLast} disabled={busy}>{t('retry')}</button>}
+                    <button type="button" className="btn outline" onClick={quick}>{t('emergencyQuickAnswers')}</button>
+                    <a className="btn outline" href="tel:123">{aidCopy[language].callEgypt}</a>
+                  </div>
+                </>}
                 {turn.role === 'assistant' && turn.text && <button type="button" className="btn sm outline chat-report" onClick={report}>{t('reportIssue')}</button>}
               </div>
-              {busy && index === turns.length - 1 && <p className="first-aid__waiting">{t('assistantWorking')}</p>}
+              {busy && !hasPartial && index === turns.length - 1 && <p role="status" dir="auto" lang={notice?.language} className={notice ? 'first-aid__safety' : 'first-aid__waiting'}>{notice?.text || t('assistantWorking')}</p>}
             </div>)}
+            {hasPartial && <div ref={latestTurn} className="first-aid__turn" aria-live="off">
+              <div className="msg"><strong className="first-aid__speaker">{copy.aidAssistant}</strong>
+                <ResponderText text={partial}/>
+              </div>
+            </div>}
           </div>
         </>}
       </div>
@@ -202,28 +245,52 @@ function EmergencyAssistant({token, emergencyNumber, onAccessChange}: {
   </>;
 }
 
+function ResponderText({text,language}: {text:string; language?:'ar'|'en'}) {
+  const firstBreak = text.search(/\n/);
+  return <div dir="auto" lang={language} className="medical-id-page__reply">
+    <strong>{firstBreak === -1 ? text : text.slice(0,firstBreak)}</strong>{firstBreak === -1 ? null : text.slice(firstBreak)}
+  </div>;
+}
+function ModeNote({mode,language}: {mode?:string;language:'ar'|'en'}) {
+  const label = mode === 'offline' ? 'source' : mode === 'policy' ? 'policy' : mode === 'fallback' ? 'fallback' : null;
+  return label ? <div className="first-aid__basis">{aidCopy[language][label]}</div> : null;
+}
+
+const emergencySourcePaths: Record<string, [string, string[]]> = {
+  NHS:['https://www.nhs.uk',['conditions/eye-injuries/','conditions/knocked-out-tooth/','conditions/sprains-and-strains/','conditions/cuts-and-grazes/','conditions/hypothermia/','symptoms/fainting/','conditions/head-injury-and-concussion/','conditions/asthma/','conditions/epilepsy/','conditions/low-blood-sugar-hypoglycaemia/','conditions/anaphylaxis/','nhs-services/urgent-and-emergency-care-services/when-to-call-999/','conditions/stroke/symptoms/','conditions/heart-attack/','conditions/poisoning/','conditions/heat-exhaustion-heatstroke/','symptoms/shortness-of-breath/']],
+  'St John Ambulance':['https://www.sja.org.uk',['first-aid-advice/spinal-injury/','first-aid-advice/fractures-and-broken-bones/','first-aid-advice/electrocution/','first-aid-advice/severe-bleeding/']],
+  'Resuscitation Council UK':['https://www.resus.org.uk',['adult-basic-life-support-guidelines','paediatric-basic-life-support-guidelines','first-aid-guidelines'].map(s=>'professional-library/2025-resuscitation-guidelines/'+s)],
+  'American Red Cross':['https://www.redcross.org',['take-a-class/resources/learn-first-aid/adult-child-choking']],
+};
+function knownFirstAidRef(source:string,url:URL){
+  if(!Object.prototype.hasOwnProperty.call(emergencySourcePaths,source))return false;
+  const [origin,paths]=emergencySourcePaths[source];
+  return url.origin===origin&&paths.includes(url.pathname.slice(1));
+}
+
 function EmergencyReplyMetadata({reply}: {reply: AssistantReply}) {
   const {t} = useTranslation();
-  // Only the server's precompiled, general medicine references get a link.
+  // A source link must be a known, non-personal public reference. The model cannot add links.
   // Never link user content, the current URL, or any patient-specific address.
   const values = (reply as AssistantReply & {references?: unknown}).references;
-  const links = reply.scope === 'emergency_profile' && Array.isArray(values)
+  const links = Array.isArray(values)
     ? values.slice(0, 4).flatMap(value => {
-      if (!value || typeof value !== 'object' || value.source !== 'NHS' ||
+      if (!value || typeof value !== 'object' || typeof value.source !== 'string' ||
         typeof value.title !== 'string' || typeof value.url !== 'string') return [];
       try {
         const url = new URL(value.url);
-        if (url.origin !== 'https://www.nhs.uk' || url.username || url.password || url.search || url.hash ||
-          !/^\/medicines\/[a-z0-9-]+\/(?:[a-z0-9-]+\/)?$/.test(url.pathname)) return [];
-        return [{title:value.title, url:url.href}];
+        if (url.username || url.password || url.search || url.hash) return [];
+        const medicine = value.source === 'NHS' && url.origin === 'https://www.nhs.uk' && /^\/medicines\/[a-z0-9-]+\/(?:[a-z0-9-]+\/)?$/.test(url.pathname);
+        if (!medicine && !knownFirstAidRef(value.source, url)) return [];
+        return [{title:value.title, source:value.source, url:url.href}];
       } catch { return []; }
     })
     : [];
   return <>
     {!!links.length && <div className="chat-sources">
       <strong>{t('assistantSources')}</strong>
-      <ul>{links.map(({title,url}) => <li key={url}>
-        <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">NHS: <bdi>{title}</bdi></a>
+      <ul>{links.map(({title,url,source}) => <li key={url}>
+        <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{source}: <bdi>{title}</bdi></a>
       </li>)}</ul>
     </div>}
     <AssistantMetadata reply={links.length ? {...reply,sources:undefined} : reply}/>
@@ -256,14 +323,30 @@ const quickQuestions = [
 type QuickState =
   | { kind: 'idle' }
   | { kind: 'loading' | 'error'; preset: api.EmergencyPreset }
-  | { kind: 'ready'; preset: api.EmergencyPreset; reply: AssistantReply };
+  | { kind: 'ready'; preset: api.EmergencyPreset; reply: AssistantReply; fromPack?:boolean };
 
 function replyLanguage(reply: AssistantReply & { language?: string }, fallback: 'ar' | 'en') {
   return reply.language ? responderLanguage(reply.language) : fallback;
 }
 
-function EmergencyQuickAnswers({token, language, onAccessChange, onReport, audio, viewport}: {
-  token: string; language: 'ar' | 'en'; onAccessChange: () => void; onReport: () => void; audio: EmergencySpeech; viewport: RefObject<HTMLDivElement>;
+// Separate public surface when a connection cannot verify a card. It has no token, patient row or private preset.
+function GeneralAidStation({language}: {language:'ar'|'en'}) {
+  const [open,setOpen] = useState(false);
+  const audio = useEmergencySpeech();
+  const viewport = useRef<HTMLDivElement>(null);
+  const labels = aidCopy[language];
+  return <section className="medical-id__panel first-aid__general">
+    <a className="btn first-aid__call" href="tel:123"><Phone size={16} aria-hidden="true"/>{labels.callEgypt}</a>
+    <button type="button" className="btn outline" aria-expanded={open}
+      onClick={() => {audio.stop();setOpen(!open);}}>{open ? labels.close : labels.openOffline}</button>
+    {open && <div ref={viewport}><h2>{labels.publicHelp}</h2><p>{labels.offline}</p>
+      <EmergencyQuickAnswers language={language} audio={audio} viewport={viewport} allowEgyptPack/>
+    </div>}
+  </section>;
+}
+function EmergencyQuickAnswers({token, language, onAccessChange, onReport, audio, viewport, allowEgyptPack}: {
+  token?: string; language:'ar'|'en'; onAccessChange?: () => void; onReport?: () => void; audio: EmergencySpeech;
+  viewport: RefObject<HTMLDivElement>; allowEgyptPack:boolean;
 }) {
   const {t} = useTranslation();
   const [state, setState] = useState<QuickState>({kind:'idle'});
@@ -272,33 +355,49 @@ function EmergencyQuickAnswers({token, language, onAccessChange, onReport, audio
     if (state.kind === 'ready' || state.kind === 'error') revealTurn(viewport.current, result.current);
   }, [state, viewport]);
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  const deadline = useRef<number | undefined>(undefined);
+  useEffect(() => () => {controller.current?.abort(); window.clearTimeout(deadline.current);}, []);
 
+  const questions = token ? quickQuestions : quickQuestions.filter(([id]) => id !== 'blood-type');
   const select = (preset: api.EmergencyPreset) => {
     audio.stop();
-    controller.current?.abort();
+    controller.current?.abort(); window.clearTimeout(deadline.current);
     const request = new AbortController();
     controller.current = request;
-    setState({kind:'loading', preset});
+    const entry = allowEgyptPack && publicQuickAnswer(preset,language);
+    const showPublic = () => {
+      if (!entry) {setState({kind:'error',preset}); return;}
+      const maybeSources = (entry as {sources?:unknown}).sources;
+      const sources = Array.isArray(maybeSources) ? maybeSources.filter(v => typeof v === 'string') : undefined;
+      setState({kind:'ready',preset,fromPack:true,reply:{text:entry.text,scope:'first_aid',sources,reviewStatus:'needs_physician_review'}});
+    };
+    if (!token || navigator.onLine === false) {showPublic();return;}
+    // Public cards may be read immediately, while the live request rechecks consent / content. Personal facts never use this path.
+    if (entry) showPublic(); else setState({kind:'loading',preset});
+    const timer = deadline.current = window.setTimeout(() => { request.abort(); showPublic(); },8000);
     void api.emergencyPreset(token, preset, language, request.signal).then(reply => {
-      if (!request.signal.aborted) setState({kind:'ready', preset, reply});
+      if (!request.signal.aborted) {
+        if (entry && entry.text !== reply.text) audio.stop();
+        setState({kind:'ready',preset,reply});
+      }
     }).catch(error => {
       if (request.signal.aborted) return;
-      if ([401,403,404,410].includes(statusOf(error) ?? 0)) onAccessChange();
+      if (accessChanged(error)) onAccessChange?.();
+      else if (statusOf(error) === undefined || (statusOf(error) ?? 0) >= 500 || statusOf(error) === 429) showPublic();
       else setState({kind:'error', preset});
-    });
+    }).finally(() => window.clearTimeout(timer));
   };
 
   const number = new Intl.NumberFormat(language === 'ar' ? 'ar-EG' : 'en-US');
-  const selected = state.kind !== 'idle' && quickQuestions.find(([id]) => id === state.preset);
+  const selected = state.kind !== 'idle' && questions.find(([id]) => id === state.preset);
   return <>
     <div className="first-aid__quick-intro">
       <p>{t('emergencyChooseQuick')}</p>
       <EmergencySpeechButton id="menu" kind="menu" language={language} audio={audio}
-        text={quickQuestions.map(([,label], index) => `${number.format(index + 1)}${language === 'ar' ? '،' : ','} ${t(label)}`).join('. ')}/>
+        text={questions.map(([,label], index) => `${number.format(index + 1)}${language === 'ar' ? '،' : ','} ${t(label)}`).join('. ')}/>
     </div>
     <ol className="medical-id-page__quick-questions">
-      {quickQuestions.map(([preset,label], index) => <li key={preset}>
+      {questions.map(([preset,label], index) => <li key={preset}>
         <button type="button" className="btn outline" aria-label={t(label)}
           data-question-number={number.format(index + 1)} aria-pressed={state.kind !== 'idle' && state.preset === preset}
           onClick={() => select(preset)}>{t(label)}</button>
@@ -309,11 +408,13 @@ function EmergencyQuickAnswers({token, language, onAccessChange, onReport, audio
       {state.kind === 'error' && <AssistantFailure message={t('assistantTemporarilyUnavailable')} retry={() => select(state.preset)}/>}
       {state.kind === 'ready' && <div className="msg">
         {selected && <h3 className="first-aid__speaker">{t(selected[1])}</h3>}
-        <div dir="auto" className="medical-id-page__reply">{state.reply.text}</div>
-        {generalEmergencySpeech(state.reply) && <EmergencySpeechButton
-          id="quick-answer" kind="answer" text={state.reply.text} language={language} speechLanguage={replyLanguage(state.reply, language)} audio={audio}/>}
+        {state.fromPack && <div className="first-aid__basis">{aidCopy[language].offline}</div>}
+        <ResponderText text={state.reply.text} language={replyLanguage(state.reply,language)}/>
+        {state.reply.scope === 'emergency_profile' && <small className="first-aid__privacy">{aidCopy[language].private}</small>}
+        <EmergencySpeechButton id="quick-answer" kind="answer" text={state.reply.text} scope={state.reply.scope}
+          language={language} speechLanguage={replyLanguage(state.reply,language)} audio={audio}/>
         <AssistantMetadata reply={state.reply}/>
-        <button type="button" className="btn sm outline chat-report" onClick={onReport}>{t('reportIssue')}</button>
+        {onReport && <button type="button" className="btn sm outline chat-report" onClick={onReport}>{t('reportIssue')}</button>}
       </div>}
     </div>
   </>;

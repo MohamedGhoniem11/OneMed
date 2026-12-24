@@ -45,6 +45,8 @@ function fixture() {
   put("patients", untouched);
   put("accountPasswordResets", "reset-a", { targetId: subject });
   put("accountPasswordResets", "reset-b", { targetId: untouched });
+  put("accountRecoveryRequests", "request-a", { email: expectedEmail });
+  put("accountRecoveryRequests", "request-b", { email: "untouched@synthetic.example" });
   put("deletionRequests", requestId, { patientId: subject, status: "pending", reason: "synthetic note", dueAt: "2026-01-01" });
   put("deletionRequests", "duplicate", { patientId: subject, status: "pending", reason: "synthetic duplicate", dueAt: "2026-01-01" });
   put("deletionRequests", "unrelated", { patientId: untouched, status: "pending" });
@@ -57,6 +59,7 @@ function fixture() {
     put(name, name + "-b", { userId: untouched });
   }
   put("notifications", "lab-copy", { userId: "another-actor", subjectPatientId: subject });
+  for (const field of ["authPinRecoveryAttempts", "authAdminRecoveryAttempts"]) { put(field, subject); put(field, untouched); }
   put("userMfa", subject);
   put("userMfa", untouched);
   put("wearableAccess", subject, { patientId: subject });
@@ -95,7 +98,7 @@ describe("approved synthetic erasure", () => {
     expect(Array.from(table("conversations").keys())).toEqual(["doctor-b"]);
     expect(Array.from(table("authSessions").keys())).toEqual(["authSessions-b"]);
     expect(Array.from(table("otpChallenges").keys())).toEqual(["otpChallenges-b"]);
-    expect(Array.from(table("userMfa").keys())).toEqual([untouched]);
+    for (const field of ["authPinRecoveryAttempts", "authAdminRecoveryAttempts", "userMfa"]) expect(Array.from(table(field).keys())).toEqual([untouched]);
     expect(Array.from(table("wearableAccess").keys())).toEqual([untouched]);
     expect(Array.from(table("aiIssues").keys())).toEqual(["unrelated-report"]);
     expect(Array.from(table("records").keys())).toEqual(["records-b"]);
@@ -103,6 +106,7 @@ describe("approved synthetic erasure", () => {
       expect(Array.from(table(collection).keys())).toEqual([collection + "-b"]);
     }
     expect(Array.from(table("accountPasswordResets").keys())).toEqual(["reset-b"]);
+    expect(Array.from(table("accountRecoveryRequests").keys())).toEqual(["request-b"]);
     expect(Array.from(table("uploads").keys())).toEqual(["uploads-b"]);
     expect(Array.from(table("patients").keys())).toEqual([untouched]);
     expect(Array.from(table("users").keys())).toEqual([untouched]);

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { firstAidLimiter, responderLimiter } from "../middleware/rate-limit.js";
 import * as c from "../controllers/emergency.controller.js";
+import { streamEmergencyTurn } from "../controllers/emergency-stream.controller.js";
 import { patientFirstAid } from "../services/patient-first-aid.service.js";
 
 const router = Router();
@@ -25,5 +26,6 @@ router.delete("/mine", patient, c.revoke);
 // Public surfaces: rate limited, no auth, no clinical data beyond approved fields.
 router.get("/:token", responderLimiter, c.profile);
 router.post("/:token/chat", firstAidLimiter, c.chat);
+router.post("/:token/chat/stream", firstAidLimiter, streamEmergencyTurn);
 
 export default router;

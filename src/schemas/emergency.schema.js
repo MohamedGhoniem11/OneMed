@@ -15,6 +15,7 @@ export const emergencyQrSchema = {
 export const privacyUpdateSchema = {
   fields: {
     showInitials: { type: "boolean" },
+    showFullName: { type: "boolean" },
     showBloodType: { type: "boolean" },
     showAllergies: { type: "boolean" },
     showConditions: { type: "boolean" },
@@ -30,6 +31,7 @@ import { emergencyPresetIds } from "../services/public-first-aid.js";
 export const emergencyChatSchema = {
   fields: {
     message: { type: "string", min: 1, max: 1000 },
+    continuationId: { type: "string", min: 1, max: 24000 },
     preset: { type: "string", enum: emergencyPresetIds },
     language: { type: "string", enum: ["en", "ar"] },
   },

@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { validReplacementPassword } from "../../shared/password-policy.js";
-import { PASSWORD_CHANGE_RECOVERY_REQUIRED } from "../constants/auth.js";
 import { getIdp } from "../auth/index.js";
 import { getStore } from "../store/index.js";
 import { appendAudit } from "./audit.service.js";
@@ -12,7 +11,6 @@ import { bilingualNameSchema } from "../schemas/user.schema.js";
 import { activationMatches, makeActivationVerifier, staffTitle } from "./staff-onboarding.service.js";
 
 const INVITES = "accountInvites";
-const RESETS = "accountPasswordResets";
 const HOURS = 3_600_000;
 const inviteCollection = (role) => role === "pharmacy" ? "pharmacies" : "institutions";
 const roles = new Set(["doctor", "hospital_admin", "lab_staff", "pharmacy"]);
@@ -298,66 +296,8 @@ export async function acceptStaffInvite({ token, password, temporaryPassword } =
   return { accepted: true, next: "login" };
 }
 
-export async function issuePasswordReset(actorId, targetId) {
-  if (actorId === targetId || !validId(targetId)) throw httpError(400, "Select another eligible account");
-  const { token, expiresAt } = newLink(1);
-  const key = digestFor(token);
-  const store = getStore();
-  const resetId = crypto.randomUUID();
-  await store.patchTogether([["users", actorId], ["users", targetId], [RESETS, key]], (actor, target) => {
-    requireAdmin(actor);
-    if (!target) throw httpError(404, "Account not found");
-    if (target.role === "admin" || !unchanged(target.status) ||
-        (target.credentialUpdatePending && target.credentialUpdatePending !== PASSWORD_CHANGE_RECOVERY_REQUIRED)) {
-      throw httpError(409, "Inactive and system administrator accounts use the separate recovery process");
-    }
-    return [null, { passwordResetId: resetId }, {
-      resetId, targetId, issuerId: actorId, state: "pending", expiresAt, createdAt: new Date(),
-    }];
-  });
-  await appendAudit({ actorId, actorRole: "admin", action: "password_reset_issued", resourceType: "user", resourceId: targetId })
-    .catch(() => console.error("[audit] reset issue failed"));
-  return { expiresAt: expiresAt.toISOString(), delivery: "manual", acceptPath: "/reset-password#token=" + token };
-}
-
-export async function completePasswordReset({ token, password } = {}) {
-  const key = tokenDigest(token);
-  const chosenPassword = passwordField(password);
-  const store = getStore();
-  const row = await store.get(RESETS, key);
-  if (!validInvite(row)) throw inviteClosed();
-  const refs = [[RESETS, key], ["users", row.targetId], ["users", row.issuerId]];
-  const credentialEpoch = crypto.randomUUID();
-  let recovering = false;
-  await store.patchTogether(refs, (current, target, issuer) => {
-    recovering = target?.credentialUpdatePending === PASSWORD_CHANGE_RECOVERY_REQUIRED;
-    if (!validInvite(current) || !target || (target.credentialUpdatePending && !recovering) ||
-        target.passwordResetId !== current.resetId || target.role === "admin" ||
-        !unchanged(target.status) || issuer?.role !== "admin" || !unchanged(issuer.status)) {
-      throw inviteClosed();
-    }
-    return [{ state: "claimed", claimedAt: new Date() }, { passwordResetId: null, credentialEpoch, credentialUpdatePending: true }, null];
-  });
-  let changed = false;
-  try {
-    await getIdp().updateUser(row.targetId, { password: chosenPassword });
-    changed = true;
-  } finally {
-    await store.patchTogether([["users", row.targetId]], (user) =>
-      [user?.credentialEpoch === credentialEpoch ? {
-        credentialUpdatePending: recovering && !changed ? PASSWORD_CHANGE_RECOVERY_REQUIRED : false,
-        credentialUpdatedAt: new Date(), updatedAt: new Date(),
-      } : null]);
-  }
-  await revokeUserSessions(row.targetId, "password_reset");
-  await store.update(RESETS, key, { state: "accepted", acceptedAt: new Date() });
-  await appendAudit({ actorId: row.targetId, action: "password_reset_completed", resourceType: "user", resourceId: row.targetId })
-    .catch(() => console.error("[audit] reset completion failed"));
-  return { reset: true, next: "login" };
-}
-
 function requireAdmin(user) {
-  if (!user || user.role !== "admin" || !unchanged(user.status)) throw httpError(403, "System administrator required");
+  if (!user || user.credentialUpdatePending || user.role !== "admin" || !unchanged(user.status)) throw httpError(403, "System administrator required");
 }
 
 export async function changeManagedAccount(actorId, targetId, change) {
@@ -422,7 +362,7 @@ export async function changeManagedAccount(actorId, targetId, change) {
         patch = { ...patch, institutionId: affiliation, organizationAdmin: true, passwordResetId: null,
           affiliationChangedAt: new Date() };
       }
-      return [null, Object.keys(patch).length ? { ...patch, updatedAt: new Date() } : null, ...(org ? [{ adminRevision: revisionOf(organization) + 1 }] : [])];
+      return [null, Object.keys(patch).length ? { ...patch, recoveryAuthorityRevision: crypto.randomUUID(), updatedAt: new Date() } : null, ...(org ? [{ adminRevision: revisionOf(organization) + 1 }] : [])];
     });
   if (change.role || change.status === "inactive" || org) await revokeUserSessions(targetId, "account_authority_changed");
   if (change.role || change.status || org) {

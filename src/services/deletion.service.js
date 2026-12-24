@@ -76,8 +76,11 @@ export async function purgeSyntheticRequest({
     await clearRows(store, collection, [eq("userId", patientId)]);
   }
   await clearRows(store, "accountPasswordResets", [eq("targetId", patientId)]);
+  await clearRows(store, "accountRecoveryRequests", [eq("email", expectedEmail.trim().toLowerCase())]);
   await store.delete("authLoginPins", patientId);
   await store.delete("authPasswordChangeAttempts", patientId);
+  await store.delete("authPinRecoveryAttempts", patientId);
+  await store.delete("authAdminRecoveryAttempts", patientId);
   await store.delete("userMfa", patientId);
   await store.delete("authStaffPasskeys", patientId);
   await store.delete("authStaffPasskeyChallenges", patientId);

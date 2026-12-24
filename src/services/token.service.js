@@ -204,7 +204,7 @@ function tokenKind(token, nfcOnly) {
   throw invalidLink();
 }
 
-async function resolveWearable(token, { nfcOnly, countScan = true } = {}) {
+async function resolveWearable(token, { nfcOnly, countScan = true, forPublicCard = false } = {}) {
   const kind = tokenKind(token, nfcOnly);
   const { collection, slot } = WEARABLE[kind];
   const tokenHash = hash(token);
@@ -214,7 +214,7 @@ async function resolveWearable(token, { nfcOnly, countScan = true } = {}) {
   });
   if (!candidate || typeof candidate.patientId !== "string" || !candidate.patientId) throw invalidLink();
   const patientId = candidate.patientId;
-  const [record, , patient] = await store.patchTogether(
+  const [record, , patient, owner] = await store.patchTogether(
     [[collection, candidate.id], [WEARABLE_ACCESS, patientId], ["patients", patientId], ["users", patientId]],
     (current, state, profile, user) => {
       const now = new Date();
@@ -226,7 +226,13 @@ async function resolveWearable(token, { nfcOnly, countScan = true } = {}) {
       return [countScan ? { scanCount: (current.scanCount || 0) + 1, lastScanAt: now } : null, null, null, null];
     },
   );
-  return { patientId, record, kind, patient };
+  // Only the card renderer requests display spellings, never the assistant or NFC lookup.
+  // Use the same transactional snapshot as the consent, active account and capability.
+  const choice = patient.emergencyPrivacy;
+  const cardIdentity = forPublicCard && (choice?.showFullName === true || choice?.showInitials === true)
+    ? { role: owner.role, nameEn: owner.nameEn, nameAr: owner.nameAr,
+      ...(choice.showInitials === true && { name: owner.name }) } : null;
+  return { patientId, record, kind, patient, ...(cardIdentity && { cardIdentity }) };
 }
 
 export function resolveEmergency(token, options) {

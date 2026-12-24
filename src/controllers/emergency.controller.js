@@ -82,7 +82,14 @@ export const chat = send(async (req) => {
   if (Object.hasOwn(req.body, "preset") === Object.hasOwn(req.body, "message") || !(body.preset || body.message)) {
     throw httpError(400, "Provide exactly one first-aid preset or question");
   }
-  return service.chat(req.params.token, body.message, { req, language: body.language || "en", preset: body.preset });
+  if (Object.hasOwn(req.body,"continuationId") && (body.preset || !body.continuationId)) throw httpError(400, "Invalid emergency continuation");
+  const cancel = new AbortController();
+  const closed = () => { if (!req.res?.writableEnded) cancel.abort(); };
+  req.res?.once("close", closed);
+  try {
+    return await service.chat(req.params.token, body.message, { req, language: body.language || "en", preset: body.preset,
+      continuationId: body.continuationId, signal:cancel.signal });
+  } finally { req.res?.off("close", closed); }
 });
 
 export const privacy = send(async (req) => {

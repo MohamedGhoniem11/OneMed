@@ -16,7 +16,7 @@ export function embeddingDescriptor() {
 }
 
 export async function callCloudAi(action, body) {
-  if (!["embed", "generate", "searchGuidelines"].includes(action)
+  if (!["embed", "generate"].includes(action)
       || !env.functionsBaseUrl || !env.cloudAiSharedToken) {
     throw new Error("Internal AI service is unavailable");
   }

@@ -26,6 +26,33 @@ describe('OneMed auth API client', () => {
     localStorage.clear();
   });
 
+  it('submits only email + kind and keeps the private recovery status code out of storage and URL', async () => {
+    const statusCode='a'.repeat(43), signal=new AbortController().signal;
+    mockFetch.mockResolvedValueOnce(json({accepted:true,statusCode})).mockResolvedValueOnce(json({state:'received'}));
+    await expect(api.submitRecoveryRequest('fixture@synthetic.example','both',signal)).resolves.toBe(statusCode);
+    await expect(api.lookupRecoveryRequest(statusCode,signal)).resolves.toBe('received');
+    expect(mockFetch.mock.calls).toEqual([
+      ['/api/auth/recovery-requests',expect.objectContaining({method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal,body:JSON.stringify({email:'fixture@synthetic.example',kind:'both'})})],
+      ['/api/auth/recovery-requests/status',expect.objectContaining({method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal,body:JSON.stringify({statusCode})})],
+    ]);
+    expect(JSON.stringify(localStorage)+JSON.stringify(sessionStorage)+location.href).not.toContain(statusCode);
+    mockFetch.mockResolvedValueOnce(json({state:'activeAccount'}));
+    await expect(api.lookupRecoveryRequest(statusCode,signal)).rejects.toMatchObject({status:502});
+  });
+
+  it('redeems recovery only with a no-store credential-free POST and never persists the one-time link', async () => {
+    mockFetch.mockResolvedValueOnce(json({reset:true,next:'login'}));
+    await api.completeAccountLink('pin','fixture-receipt','owner-proof');
+    expect(mockFetch).toHaveBeenCalledWith('/api/auth/complete-pin-reset',expect.objectContaining({
+      method:'POST',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',
+      body:JSON.stringify({token:'fixture-receipt',currentPassword:'owner-proof'}),
+    }));
+    expect(api.getSession()).toBeNull();
+    expect(JSON.stringify(localStorage)+JSON.stringify(sessionStorage)).not.toContain('fixture-receipt');
+    mockFetch.mockResolvedValueOnce(json({reset:false,next:'login'}));
+    await expect(api.completeAccountLink('reset','fixture-receipt','fixture-new-password')).rejects.toMatchObject({status:502});
+  });
+
   it('finishes registration without a verification step or session when the server reports MFA off', async () => {
     mockFetch.mockResolvedValueOnce(json({ mfaEnabled: false }))
       .mockResolvedValueOnce(json({ requiresOtp: false, user }));

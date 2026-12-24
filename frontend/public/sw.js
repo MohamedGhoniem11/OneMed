@@ -1,5 +1,5 @@
 /* Cache only the public static shell. Protected and capability routes stay online-only. */
-const CACHE = 'onemed-v4';
+const CACHE = 'onemed-v6';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/onemed-wordmark.svg'];
 const BUNDLED = /^\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{6,}\.(?:js|css|svg|png|webp|woff2)$/;
 const FONTS = /^\/fonts\/IBMPlexSans(?:-[A-Za-z]+-Latin1|Arabic-(?:Regular|SemiBold))\.woff2$/;

@@ -1,3 +1,4 @@
+import { SecretInput } from '../components/SecretInput';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MAX_REPLACEMENT_PASSWORD, validReplacementPassword } from '../../../shared/password-policy.js';
 import { ApiError, changeMyPassword } from '../api/client';
@@ -115,7 +116,7 @@ export function PasswordChangeSettings() {
           {fields.map(({ key, label, autoComplete, ...extra }) => {
             const error = errors[key];
             return <Field key={key} label={label} hint={'hint' in extra ? extra.hint : undefined} error={error ? c[error] : undefined}>
-              <input className={error ? 'input invalid' : 'input'} name={'password-change-' + key} type="password" dir="ltr"
+              <SecretInput className={error ? 'input invalid' : 'input'} name={'password-change-' + key} dir="ltr"
                 autoComplete={autoComplete} spellCheck={false} autoCapitalize="none" maxLength={MAX_REPLACEMENT_PASSWORD}
                 required readOnly={busy} value={values[key]} onChange={e=>edit(key,e.target.value)}/>
             </Field>;

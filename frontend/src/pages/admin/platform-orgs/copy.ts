@@ -3,7 +3,7 @@ import type { Flag, Limit, OrganizationStatus, OrganizationType } from './api';
 import type { Transition } from './model';
 
 type Text = {
-  title: string; subtitle: string; kinds: Record<OrganizationType, string>; status: Record<OrganizationStatus, string>;
+  title: string; subtitle: string; typeGroup: string; viewGroup: string; kinds: Record<OrganizationType, string>; status: Record<OrganizationStatus, string>;
   action: Record<Transition, string>; pendingTitle: string; pendingHelp: string; list: string; listHelp: string;
   searchLabel: string; searchButton: string; clearSearch: string; readyForReview: string; allStatuses: string; statusFilter: string; noPending: string; noOrganizations: string; loading: string;
   loadError: string; loadingMore: string; more: string; retry: string; cancel: string; refresh: string;
@@ -18,6 +18,7 @@ type Text = {
 };
 
 const en: Text = {
+  typeGroup: 'Organization type', viewGroup: 'Organization view',
   searchLabel: 'Search by name, city or address', searchButton: 'Search organizations', clearSearch: 'Clear search',
   readyForReview: 'Ready for approval review.',
   title: 'Organizations', subtitle: 'Manage which hospitals, labs and pharmacies can operate in OneMed.',
@@ -65,6 +66,7 @@ const en: Text = {
 };
 
 const ar: Text = {
+  typeGroup: 'نوع المؤسسة', viewGroup: 'عرض المؤسسات',
   searchLabel: 'ابحث بالاسم أو المدينة أو العنوان', searchButton: 'بحث عن المنشآت', clearSearch: 'مسح البحث',
   readyForReview: 'المنشأة جاهزة لمراجعة طلب الموافقة.',
   title: 'المؤسسات', subtitle: 'إدارة المستشفيات والمختبرات والصيدليات التي تعمل على ون ميد.',

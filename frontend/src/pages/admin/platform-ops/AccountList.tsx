@@ -10,8 +10,8 @@ export function AccountFilterForm({ draft, onChange, onSubmit, onClear }: {
   const { text: w, roleName, statusName } = useOpsCopy();
   return <form className="admin-panel platform-ops-form" onSubmit={onSubmit}>
     <div className="platform-ops-filter-row platform-ops-filter-row--accounts">
-      <Field label={w.searchAccounts} hint={w.searchHint}>
-        <input type="search" className="input" dir="auto" autoComplete="off" value={draft.q} maxLength={120}
+      <Field label={w.searchAccounts}>
+        <input type="search" className="input" dir="auto" autoComplete="off" placeholder={w.searchHint} value={draft.q} maxLength={120}
           onChange={event => onChange({ ...draft, q: event.target.value })}/>
       </Field>
       <Field label={w.role}>

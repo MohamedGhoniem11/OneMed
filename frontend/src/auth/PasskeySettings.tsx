@@ -1,3 +1,4 @@
+import { SecretInput } from '../components/SecretInput';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -74,7 +75,7 @@ export function PasskeySettings() {
     <p>{t.note}</p>
     <p>{t.count}: {status.count}</p>
     {supported ? <form className="auth-body" onSubmit={enroll}>
-      <Field label={t.password}><input className="input" type="password" autoComplete="current-password" required
+      <Field label={t.password}><SecretInput className="input" autoComplete="current-password" required
         value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></Field>
       <button className="btn primary" disabled={busy} aria-busy={busy}>{busy ? t.wait : t.add}</button>
     </form> : <p role="status">{t.unavailable}</p>}

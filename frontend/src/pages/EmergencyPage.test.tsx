@@ -9,11 +9,12 @@ import { EmergencyPage } from './EmergencyPage';
 
 const api = vi.hoisted(() => ({
   emergencyProfile: vi.fn(),
-  emergencyChat: vi.fn(),
+  emergencyChatStream: vi.fn(),
   emergencyPreset: vi.fn(),
   reportIssue: vi.fn(),
 }));
 vi.mock('../api/client', () => api);
+vi.mock('../api/emergency-stream',() => ({emergencyChatStream:api.emergencyChatStream}));
 
 const routerRoutes = <>
   <Route path="/emergency/:token" element={<EmergencyPage/>}/>
@@ -95,7 +96,7 @@ describe('Plan 07: public Emergency Medical ID', () => {
     await act(async () => switchToken.click());
     expect(host.querySelector('h1')?.textContent).toBe('Emergency link unavailable');
     expect(host.querySelector('.medical-id')).toBeNull();
-    expect(host.querySelector('a[href^="tel:"]')).toBeNull();
+    expect([...host.querySelectorAll('a[href^="tel:"]')].map(a=>a.getAttribute('href'))).toEqual(['tel:123']);
     expect(host.textContent).not.toContain('Ask Emergency First-Aid AI');
     expect(host.textContent).not.toContain('Private');
     expect(api.emergencyProfile.mock.calls[0][1].aborted).toBe(true);
@@ -110,7 +111,7 @@ describe('Plan 07: public Emergency Medical ID', () => {
       });
     await renderPage('/nfc/slow-fixture');
     expect(host.textContent).toContain('For urgent help, call your local emergency services.');
-    expect(host.querySelector('a[href^="tel:"]')).toBeNull();
+    expect([...host.querySelectorAll('a[href^="tel:"]')].map(a=>a.getAttribute('href'))).toEqual(['tel:123']);
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(host.querySelector('h1')?.textContent).toBe('Could not load emergency information');
     expect(api.emergencyProfile.mock.calls[0][1].aborted).toBe(true);
@@ -147,7 +148,7 @@ describe('Plan 07: public Emergency Medical ID', () => {
     expect(host.textContent).not.toContain('Formerly shared allergy');
   });
 
-  it('explains the page-only scope and drops chat replies when the dialog is closed', async () => {
+  it('invites a description without presuming an outage and drops chat replies when the dialog is closed', async () => {
     api.emergencyProfile.mockResolvedValue({
       visible:{bloodGroup:'AB+'}, settings:{aiChatbotEnabled:true}, emergencyNumber:'123',
     });
@@ -161,13 +162,14 @@ describe('Plan 07: public Emergency Medical ID', () => {
     const quick = Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'What is their blood type?')!;
     await act(async () => quick.click());
     expect(api.emergencyPreset).toHaveBeenCalledWith('blood-fixture','blood-type','en',expect.any(AbortSignal));
-    expect(api.emergencyChat).not.toHaveBeenCalled();
+    expect(api.emergencyChatStream).not.toHaveBeenCalled();
     expect(dialog.textContent).toContain('Shared synthetic blood type: AB+');
     const askInstead = Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === 'Ask AI')!;
     await act(async () => askInstead.click());
     expect(dialog.querySelector('input')).not.toBeNull();
     expect(dialog.textContent).not.toContain('Shared synthetic blood type: AB+');
-    expect(dialog.textContent).toContain('details the patient chose to share on this emergency page');
+    expect(dialog.textContent).toContain('Describe what happened');
+    expect(dialog.textContent).not.toContain('Emergency AI is not configured');
     await act(async () => dialog.querySelector<HTMLButtonElement>('.modal-head button')!.click());
     await act(async () => launch.click());
     dialog = host.querySelector('[role="dialog"]')!;
@@ -225,7 +227,7 @@ describe('Plan 07: public Emergency Medical ID', () => {
     expect(cancel).toHaveBeenCalledTimes(2);
   });
 
-  it('offers Arabic audio fallback without a local voice and never speaks profile answers', async () => {
+  it('offers Arabic audio fallback, never sending a shared fact to a remote fallback voice', async () => {
     const {speak} = stubLocalSpeech([{lang:'ar-EG',localService:false},{lang:'en-US',localService:true}]);
     api.emergencyProfile.mockResolvedValue({visible:{bloodGroup:'AB+'}, settings:{aiChatbotEnabled:true}});
     api.emergencyPreset.mockResolvedValue({text:'AB+', scope:'emergency_profile'});
@@ -237,14 +239,86 @@ describe('Plan 07: public Emergency Medical ID', () => {
     expect(dialog.textContent).toContain('لا يوجد صوت عربي محلي متاح');
     await act(async () => dialog.querySelector<HTMLButtonElement>('[data-question-number="٨"]')!.click());
     expect(dialog.querySelector('.medical-id-page__quick-result')?.textContent).toContain('AB+');
-    expect(dialog.textContent).not.toContain('استمع إلى الإجابة');
+    await clickButton(dialog, 'استمع إلى الإجابة');
+    expect(dialog.textContent).toContain('لا يوجد صوت عربي محلي متاح');
     expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('shows retry, quick answers and 123 instead of inventing an AI answer when Gemini is not configured', async () => {
+    api.emergencyProfile.mockResolvedValue({visible:{}, settings:{aiChatbotEnabled:true}});
+    api.emergencyChatStream.mockRejectedValue({status:501,retryable:false});
+    await renderPage('/emergency/unconfigured-fixture');
+    await clickButton(host, 'Ask Emergency First-Aid AI');
+    const dialog = host.querySelector('[role="dialog"]')!;
+    await clickButton(dialog, 'Ask AI');
+    const input = dialog.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set?.call(input,'on the floor');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Emergency AI is not configured');
+    expect(dialog.querySelector('.msg:not(.me) .medical-id-page__reply')).toBeNull();
+    expect(dialog.querySelector('.msg:not(.me) .medical-id-page__speech')).toBeNull();
+    expect(dialog.querySelector('.first-aid__fallback a')?.getAttribute('href')).toBe('tel:123');
+    expect(dialog.querySelector('[role="alert"] button')?.textContent).toBe('Retry');
+    await clickButton(dialog, 'Quick Answers');
+    expect(dialog.querySelector('[data-question-number]')).not.toBeNull();
+  });
+
+  async function submitResponderQuestion(dialog: Element, prompt: string) {
+    const input = dialog.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set?.call(input,prompt);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  }
+
+  it('forgets the opaque continuation when the dialog closes, even for the same emergency link', async () => {
+    api.emergencyProfile.mockResolvedValue({visible:{},settings:{aiChatbotEnabled:true}});
+    api.emergencyChatStream.mockResolvedValue({text:'Fixture answer',continuationId:'opaque-fixture-1'});
+    await renderPage('/emergency/session-fixture');
+    await clickButton(host,'Ask Emergency First-Aid AI');
+    let dialog = host.querySelector('[role="dialog"]')!;
+    await clickButton(dialog,'Ask AI');
+    await submitResponderQuestion(dialog,'A synthetic incident');
+    expect(dialog.textContent).not.toContain('opaque-fixture-1');
+    await act(async () => dialog.querySelector<HTMLButtonElement>('.modal-head button')!.click());
+    await clickButton(host,'Ask Emergency First-Aid AI');
+    dialog = host.querySelector('[role="dialog"]')!;
+    await clickButton(dialog,'Ask AI');
+    await submitResponderQuestion(dialog,'A new synthetic incident');
+    expect(api.emergencyChatStream.mock.calls.map(call => call[3].continuationId)).toEqual([undefined,undefined]);
+  });
+
+  it('keeps a progressing stream alive beyond the old timeout, then clears a stalled partial and offers retry', async () => {
+    vi.useFakeTimers();
+    api.emergencyProfile.mockResolvedValue({visible:{},settings:{aiChatbotEnabled:true}});
+    api.emergencyChatStream.mockImplementation((_token,_message,_lang,options) => new Promise((_resolve,reject) =>
+      options.signal.addEventListener('abort',() => reject(new Error('aborted')),{once:true})));
+    await renderPage('/emergency/stalled-fixture');
+    await clickButton(host,'Ask Emergency First-Aid AI');
+    const dialog = host.querySelector('[role="dialog"]')!;
+    await clickButton(dialog,'Ask AI');
+    await submitResponderQuestion(dialog,'A slow synthetic emergency reply');
+    const opts = api.emergencyChatStream.mock.calls[0][3];
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    await act(async () => {opts.onActivity();opts.onChunk('Partial fixture');});
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(opts.signal.aborted).toBe(false);
+    expect(dialog.textContent).toContain('Partial fixture');
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(opts.signal.aborted).toBe(true);
+    expect(dialog.textContent).not.toContain('Partial fixture');
+    expect(dialog.querySelector('[role="alert"] button')?.textContent).toBe('Retry');
+    expect(dialog.querySelector('.first-aid__fallback [href="tel:123"]')).not.toBeNull();
   });
 
   it('speaks only the general answer to a typed question, not the user prompt', async () => {
     const {speak} = stubLocalSpeech([{lang:'en-US',localService:true}]);
     api.emergencyProfile.mockResolvedValue({visible:{}, settings:{aiChatbotEnabled:true}});
-    api.emergencyChat.mockResolvedValue({text:'General instruction', scope:'first_aid', language:'en'});
+    api.emergencyChatStream.mockResolvedValue({text:'General instruction', scope:'first_aid', language:'en'});
     await renderPage('/emergency/chat-audio');
     await clickButton(host, 'Ask Emergency First-Aid AI');
     const dialog = host.querySelector('[role="dialog"]')!;
@@ -264,11 +338,11 @@ describe('Plan 07: public Emergency Medical ID', () => {
   it.each([
     ['en', 'Ask AI', 'What does their current medication do?', 'General medicine information', 'Metformin'],
     ['ar', 'اسأل الذكاء الاصطناعي', 'الدواء الحالي بيعمل إيه؟', 'معلومات عامة عن الدواء', 'ميتفورمين'],
-  ] as const)('renders a trusted medicine source without speaking the card-based answer (%s)', async (locale, mode, prompt, answer, label) => {
+  ] as const)('renders a trusted medicine source, never automatically speaking the card-based answer (%s)', async (locale, mode, prompt, answer, label) => {
     const {speak} = stubLocalSpeech([{lang:'ar-EG',localService:true},{lang:'en-US',localService:true}]);
     await act(async () => setLang(locale));
     api.emergencyProfile.mockResolvedValue({visible:{}, settings:{aiChatbotEnabled:true}});
-    api.emergencyChat.mockResolvedValue({
+    api.emergencyChatStream.mockResolvedValue({
       text:answer, scope:'emergency_profile', language:locale, sources:['NHS: ' + label],
       references:[
         {source:'NHS', title:label, url:'https://www.nhs.uk/medicines/metformin/'},
@@ -287,7 +361,7 @@ describe('Plan 07: public Emergency Medical ID', () => {
       input.dispatchEvent(new Event('input', {bubbles:true}));
     });
     await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})));
-    expect(api.emergencyChat).toHaveBeenCalledWith('health-chat-fixture', prompt, locale);
+    expect(api.emergencyChatStream).toHaveBeenCalledWith('health-chat-fixture', prompt, locale, expect.objectContaining({signal:expect.any(AbortSignal),onChunk:expect.any(Function)}));
     expect(dialog.textContent).toContain(answer);
     const source = dialog.querySelector('[role="log"] a');
     expect(source?.textContent).toContain(label);
@@ -295,7 +369,7 @@ describe('Plan 07: public Emergency Medical ID', () => {
     expect(source?.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(source?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(dialog.querySelectorAll('[role="log"] a')).toHaveLength(1);
-    expect(dialog.querySelector('[role="log"] .medical-id-page__speech')).toBeNull();
+    expect(dialog.querySelector('[role="log"] .medical-id-page__speech')).not.toBeNull();
     expect(speak).not.toHaveBeenCalled();
   });
 

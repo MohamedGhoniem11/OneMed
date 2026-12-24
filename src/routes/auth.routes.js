@@ -6,7 +6,10 @@ import * as s from "../controllers/staff.controller.js";
 import { authenticate, requirePermission, requireRole } from "../middleware/auth.js";
 import { authLimiter } from "../middleware/rate-limit.js";
 import { env } from "../config/env.js";
-import { acceptStaffInvite, completePasswordReset } from "../services/admin-accounts.service.js";
+import { completePasswordReset, completePinReset } from "../services/account-recovery.service.js";
+import { recoveryRequestStatus, submitRecoveryRequest } from "../services/recovery-requests.service.js";
+import { httpError } from "../utils/http-error.js";
+import { acceptStaffInvite } from "../services/admin-accounts.service.js";
 import { changeMfaPolicy, getMfaPolicy } from "../services/mfa-policy.service.js";
 import { completeAuthenticatorSettings, getAuthenticatorStatus, startAuthenticatorSettings } from "../services/mfa.service.js";
 import { notFound } from "../middleware/error.js";
@@ -30,7 +33,28 @@ const credentialAction = (read) => async (req, res, next) => {
   }
 };
 router.post("/accept-invite", authLimiter, credentialAction(acceptStaffInvite));
-router.post("/complete-password-reset", authLimiter, credentialAction(completePasswordReset));
+function recoveryCompletion(field, complete) {
+  return async (req, res, next) => {
+    try {
+      const body = req.body;
+      if (Object.keys(req.query).length || !body || typeof body !== "object" || Array.isArray(body) ||
+          Object.keys(body).some(key => key !== "token" && key !== field)) throw httpError(400, "Invalid recovery details.");
+      res.json(await complete(body));
+    } catch (error) { next(error); }
+  };
+}
+router.post("/complete-password-reset", authLimiter, recoveryCompletion("password", completePasswordReset));
+router.post("/complete-pin-reset", authLimiter, recoveryCompletion("currentPassword", completePinReset));
+function recoveryRequestAction(run, status) {
+  return async (req, res, next) => {
+    try {
+      if (Object.keys(req.query).length) throw httpError(400, "Recovery details must be sent in the request body.");
+      res.status(status).json(await run(req.body, req.ip));
+    } catch (error) { next(error); }
+  };
+}
+router.post("/recovery-requests", authLimiter, recoveryRequestAction(submitRecoveryRequest, 202));
+router.post("/recovery-requests/status", authLimiter, recoveryRequestAction(recoveryRequestStatus, 200));
 router.post("/login", authLimiter, c.login);
 router.post("/change-password", authLimiter, authenticate, changeOwnPassword);
 router.get("/pin", authenticate, pin.getPin);

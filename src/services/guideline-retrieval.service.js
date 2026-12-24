@@ -74,11 +74,11 @@ function topicMatch(row, known) {
 
 /** Rank review-approved scoped sources. A user's free text never leaves the server. */
 export async function retrieveGuidelines(message, {
-  language = "en", scope = "public-first-aid", limit = 5, allowExternalEmbedding = false,
+  language = "en", scope = "doctor-navigation", limit = 5, allowExternalEmbedding = false,
 } = {}) {
+  if (scope !== "doctor-navigation") return { hits: [], references: [], topic: null, mode: "keyword", degraded: false };
   const known = topicFor(typeof message === "string" ? message.slice(0, 1000) : "");
   const empty = { hits: [], references: [], topic: known?.topic ?? null, mode: "keyword", degraded: false };
-  if (scope !== "public-first-aid" && scope !== "doctor-navigation") return empty;
   const take = Math.min(5, Math.max(1, Number.isInteger(limit) ? limit : 5));
   const targetLanguage = languageFor(language);
   const { items } = await getStore().query("guidelineChunks", {
@@ -89,19 +89,15 @@ export async function retrieveGuidelines(message, {
   const lexical = items
     .filter((row) => (row.language === "en" || row.language === "ar") && row.source && row.section)
     .map((row) => ({ row, score: topicMatch(row, known) ? 1 : lexicalScore(query, row) }))
-    .filter(({ row, score }) => score > 0 && (scope !== "public-first-aid" || topicMatch(row, known)))
+    .filter(({ score }) => score > 0)
     .sort((a, b) => Number(b.row.language === targetLanguage) - Number(a.row.language === targetLanguage) || b.score - a.score);
   const references = lexical
     .filter(({ row }) => isReviewed(row.reviewStatus) || row.reviewStatus === "needs_physician_review")
     .slice(0, take).map(({ row }) => reference(row));
 
-  // First-aid output stays on the recognized topic; never suggest a neighboring
-  // procedure because a vector happened to be close. The public caller can
-  // separately verify reference metadata against its bundled source inventory.
   const eligible = items.filter((row) => isReviewed(row.reviewStatus)
     && typeof row.text === "string" && row.text.length > 0 && row.source && row.section
-    && ["ar", "en"].includes(row.language)
-    && (scope !== "public-first-aid" || topicMatch(row, known)));
+    && ["ar", "en"].includes(row.language));
   const keywordHits = lexical
     .filter(({ row }) => eligible.includes(row)).slice(0, take)
     .map(({ row, score }) => hit(row, score));

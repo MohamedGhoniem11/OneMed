@@ -1,3 +1,4 @@
+import { SecretInput } from '../components/SecretInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -98,7 +99,7 @@ export function AuthenticatorSettings() {
     } catch { setError(true); }
     finally { setBusy(false); setPassword(''); }
   }
-  const passwordField = <Field label={c.password}><input type="password" name="currentPassword" className="input"
+  const passwordField = <Field label={c.password}><SecretInput name="currentPassword" className="input"
     maxLength={128} autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)}/></Field>;
   return <>
     {isAdmin && status && <Card title={c.adminTitle}>

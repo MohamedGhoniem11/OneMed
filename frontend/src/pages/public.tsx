@@ -1,3 +1,5 @@
+import { useRecoveryCopy } from '../auth/recovery-copy';
+import { SecretInput } from '../components/SecretInput';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -166,7 +168,7 @@ export function Register() {
         {!inviteOnly && <><BilingualNameFields values={form} errors={errors} onChange={set}/>
         <Field label={t('email')} error={errors.email}><input name="email" dir="ltr" inputMode="email" spellCheck={false} className={cls('email')} type="email" value={form.email} onChange={e=>set('email',e.target.value)} autoComplete="email"/></Field>
         <Field label={t('phoneNumber')} error={errors.phone}><input name="phone" type="tel" inputMode="tel" dir="ltr" className={cls('phone')} value={form.phone} onChange={e=>set('phone',e.target.value)} autoComplete="tel"/></Field>
-        <Field label={t('password')} error={errors.password} hint={t('passwordHint')}><input name="password" className={cls('password')} type="password" value={form.password} onChange={e=>set('password',e.target.value)} autoComplete="new-password"/></Field></>}
+        <Field label={t('password')} error={errors.password} hint={t('passwordHint')}><SecretInput name="password" className={cls('password')} value={form.password} onChange={e=>set('password',e.target.value)} autoComplete="new-password"/></Field></>}
       </>}
       {step===1 && <>
         <h2 className="form-section-title">{t('emergencyContact')} <Badge tone="red">{t('required')}</Badge></h2>
@@ -256,6 +258,7 @@ const passkeyLoginCopy = {
 };
 
 export function Login() {
+  const recovery = useRecoveryCopy();
   const { t } = useTranslation(); const { language, copy } = usePublicCopy(); const { login, verifyMfa, verifyLoginPin, verifyStaffPasskey, expired } = useAuth(); const nav = useNavigate(); const {toast} = useToast();
   const pc = usePinCopy();
   const pk = passkeyLoginCopy[language];
@@ -336,13 +339,13 @@ export function Login() {
       {error && <div className="alert red" role="alert">{error}</div>}
       {!challenge?<>
         <Field label={t('email')}><input name="email" dir="ltr" inputMode="email" spellCheck={false} className="input" type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="email"/></Field>
-        <Field label={t('password')}><input name="password" className="input" type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></Field>
+        <Field label={t('password')}><SecretInput name="password" className="input" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/></Field>
         <button className="btn primary btn-block" disabled={busy} aria-busy={busy}>{busy?t('loading'):t('login')}</button>
       </>:<>
         <h2 className="form-section-title">{challenge.kind === 'passkey' ? pk.use : challenge.kind === 'pin' ? pc.title : t(challenge.kind === 'mfaSetup' ? 'setupMfa' : 'mfa')}</h2>
         {challenge.kind === 'passkey' && <p className="muted">{pk.hint}</p>}
         {challenge.kind === 'pin' && <Field label={pc.pin} hint={pc.hint}>
-          <input name="loginPin" dir="ltr" className="input" type="password" minLength={6} maxLength={12}
+          <SecretInput secretKind="pin" name="loginPin" dir="ltr" className="input" minLength={6} maxLength={12}
             inputMode="numeric" autoComplete="off" required value={code} onChange={e=>setCode(pinDigits(e.target.value))}/>
         </Field>}
         {challenge.kind === 'mfaSetup' && setupSecret && (
@@ -359,6 +362,7 @@ export function Login() {
         <button type="button" className="btn sm" disabled={busy} onClick={resetChallenge}>{t('cancel')}</button>
       </>}
       {demoMode && <p className="public-disclosure" role="note"><AlertTriangle size={16} aria-hidden="true"/>{copy.demoLogin}</p>}
+      <p><Link className="btn outline btn-block" to="/request-account-recovery">{recovery.formHelp}</Link></p>
       <div className="login-links"><Link to="/register">{t('signup')}</Link><Link to="/privacy">{t('privacyPolicy')}</Link></div>
     </form>
   </AuthFrame>;

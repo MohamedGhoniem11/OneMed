@@ -64,10 +64,9 @@ export async function freshTarget(e) {
 }
 
 async function populate(staging) {
-  const [{ env }, { getStore }, { createLocalIdp }, { FIRST_AID_GUIDELINES },
-    { prepareGuidelineRows }, { offlineEmbedding, llmMode }] = await Promise.all([
+  const [{ env }, { getStore }, { createLocalIdp }, { llmMode }] = await Promise.all([
     import("../src/config/env.js"), import("../src/store/index.js"), import("../src/auth/local.idp.js"),
-    import("../src/data/first-aid-guidelines.js"), import("./seed-guidelines.mjs"), import("../src/services/llm.service.js"),
+    import("../src/services/llm.service.js"),
   ]);
   const store = getStore();
   if (env.isProduction || env.firebaseConfigured || env.storageDriver !== "local" || env.authProvider !== "local"
@@ -82,11 +81,6 @@ async function populate(staging) {
       password: login.get(person.uid) ?? randomBytes(32).toString("hex") });
     await local.setCustomUserClaims(person.uid, { role: person.role });
   }
-  // Guidelines are shared application content, not new medical facts. Reuse
-  // the existing reviewed-by-policy process and keep the review status pending.
-  const guides = await prepareGuidelineRows(FIRST_AID_GUIDELINES, { model: "offline-256", dimensions: 256 },
-    async (texts) => texts.map(offlineEmbedding));
-  for (const { id, ...guide } of guides) rows.push(["guidelineChunks", id, guide]);
   const counts = {};
   for (const [collection] of rows) counts[collection] = (counts[collection] || 0) + 1;
   rows.push(["seedRuns", SHOWCASE_SEED_RUN_ID, { generation, asOf, counts }]);

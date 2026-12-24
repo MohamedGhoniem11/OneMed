@@ -130,14 +130,7 @@ describe("local synthetic seeding", () => {
     expect(grants).toHaveLength(26);
     expect(new Set(grants.map(({ patientId, granteeType, granteeId }) =>
       [patientId, granteeType, granteeId].join(":"))).size).toBe(grants.length);
-    const guidelines = rows("guidelineChunks");
-    expect(guidelines).toHaveLength(30);
-    expect(new Set(guidelines.map(({ topic }) => topic)).size).toBe(15);
-    expect(guidelines.filter(({ language }) => language === "ar")).toHaveLength(15);
-    expect(guidelines.filter(({ language }) => language === "en")).toHaveLength(15);
-    expect(guidelines.every(({ embedding, embeddingDimensions, embeddingModel, reviewStatus }) =>
-      reviewStatus === "needs_physician_review" && embeddingModel === "offline-256"
-      && embeddingDimensions === 256 && embedding.length === 256)).toBe(true);
+    expect(rows("guidelineChunks")).toHaveLength(0);
     expect(rows("conversations")).toHaveLength(5);
     expect(rows("messages")).toHaveLength(3);
     expect(rows("emergencyQr")).toHaveLength(1);

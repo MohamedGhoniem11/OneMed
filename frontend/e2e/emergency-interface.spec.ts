@@ -30,12 +30,14 @@ for (const language of ['en', 'ar'] as const) {
       if (path === '/api/emergency/ui-fixture' && route.request().method() === 'GET') {
         return route.fulfill({json:{visible:{initials:arabic ? 'N.S' : 'ن.س'}, settings:{aiChatbotEnabled:true}, emergencyNumber:'123'}});
       }
-      if (path === '/api/emergency/ui-fixture/chat' && route.request().method() === 'POST') {
+      if ((path === '/api/emergency/ui-fixture/chat' || path === '/api/emergency/ui-fixture/chat/stream') && route.request().method() === 'POST') {
         const input = route.request().postDataJSON();
         posts.push(input);
         if (input.preset) return route.fulfill({json:{text:'Synthetic shared entry', scope:'emergency_profile', language}});
         if (input.message === second) await waitForReply;
-        return route.fulfill({json:{text:longReply, scope:'first_aid', language, sources:['Fixture reference']}});
+        const answer = {text:longReply, scope:'first_aid', language, sources:['Fixture reference']};
+        return route.fulfill({contentType:'application/x-ndjson',body:[{type:'status',stage:'checking'},
+          {type:'chunk',text:longReply},{type:'done',answer}].map(v => JSON.stringify(v)).join('\n')+'\n'});
       }
       return route.fulfill({status:404, json:{}});
     });
@@ -59,7 +61,7 @@ for (const language of ['en', 'ar'] as const) {
       const selected = region.locator('.medical-id-page__quick-result');
       await expect(selected).toContainText('Synthetic shared entry');
       await expect.poll(() => startsInView(selected)).toBe(true);
-      await expect(selected.getByRole('button', {name:arabic ? 'استمع إلى الإجابة' : 'Listen to answer'})).toHaveCount(0);
+      await expect(selected.getByRole('button', {name:arabic ? 'استمع إلى الإجابة' : 'Listen to answer'})).toHaveCount(1);
       await dialog.getByRole('button', {name:askLabel, exact:true}).click();
       await expect(selected).toHaveCount(0);
       const log = dialog.getByRole('log');

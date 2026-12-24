@@ -10,6 +10,12 @@
 - On Android, turn NFC on and keep Chrome foregrounded with the screen unlocked. Open the site as a top-level tab, not in an iframe or embedded preview. Choose each action from the screen and grant the browser's NFC permission if prompted. API presence does not prove the phone or tag supports the operation.
 - In `/app/patient/emergency`, use a synthetic patient and approved synthetic values. Choose one displayed check field and keep at least one populated field turned off. Open the preview and note which sections should be shown. Test the emergency dial button's displayed number and accessibility without placing a call.
 
+### Name sharing on an existing link
+
+- In **Emergency Studio → Field privacy → Name on your emergency ID**, choose **Do not show my name**, **Initials only**, or **Full name (English and Arabic)**. Existing initials-only choices remain initials-only until the patient explicitly changes them.
+- When the patient chooses full name, both saved account spellings appear on the card; the responder’s language comes first. If a spelling is missing, add it in **Patient Settings**. OneMed does not translate or guess a name. The name is for the ID header, not the assistant.
+- The choice applies to **all currently valid emergency QR and NFC links**. No new tag or code is needed. Turn it off and reload the same link to confirm that the name is gone. Revoking a link blocks future reads, not information someone already saw.
+
 ## 1. Write, read and open
 
 | Check | Action and expected result | Result |

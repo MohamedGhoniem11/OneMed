@@ -3,7 +3,7 @@ import type { AccountStatus, AuditRole, SecurityClass } from './api';
 
 const en = {
   usersTitle: 'Platform users', usersDescription: 'Find accounts and manage approved access without opening clinical records.',
-  search: 'Search', searchAccounts: 'Search accounts', searchHint: 'Enter a name or email address.',
+  search: 'Search', searchAccounts: 'Search accounts', searchHint: 'Name or email address',
   allRoles: 'All roles', allStatuses: 'All statuses', role: 'Role', status: 'Status', view: 'View account',
   email: 'Account email', created: 'Account created', lastActive: 'Last sign-in', affiliation: 'Organization assignment',
   organizationAdmin: 'Organization admin', member: 'Organization member', unassigned: 'Not assigned',
@@ -37,7 +37,7 @@ const en = {
 type Copy = Record<keyof typeof en, string>;
 const ar: Copy = {
   usersTitle: 'مستخدمو المنصة', usersDescription: 'ابحث عن الحسابات وأدر الوصول المصرّح به دون فتح السجلات السريرية.',
-  search: 'بحث', searchAccounts: 'ابحث عن حساب', searchHint: 'أدخل اسماً أو بريداً إلكترونياً.',
+  search: 'بحث', searchAccounts: 'ابحث عن حساب', searchHint: 'الاسم أو البريد الإلكتروني',
   allRoles: 'كل الأدوار', allStatuses: 'كل الحالات', role: 'الدور', status: 'الحالة', view: 'عرض الحساب',
   email: 'بريد الحساب', created: 'تاريخ إنشاء الحساب', lastActive: 'آخر تسجيل دخول', affiliation: 'الجهة المرتبطة',
   organizationAdmin: 'مسؤول الجهة', member: 'عضو في الجهة', unassigned: 'غير مسند',

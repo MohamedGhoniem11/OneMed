@@ -81,7 +81,7 @@ const change = (session, current = oldPassword, next = newPassword) => api.post(
 const profile = session => api.get("/api/users/me").set(bearer(session.access));
 const refresh = session => api.post("/api/auth/refresh").set("Cookie", session.refresh);
 const issueReset = (operator, subject) => api.post("/api/admin/accounts/password-reset")
-  .set(bearer(operator.access)).send({ accountId: subject.id });
+  .set(bearer(operator.access)).send({ accountId: subject.id, currentPassword: oldPassword, reason: "owner_request" });
 const completeReset = (receipt, password = alternate) => api.post("/api/auth/complete-password-reset")
   .send({ token: receipt.body.acceptPath.split("#token=")[1], password });
 
@@ -289,7 +289,7 @@ describe("owner-authenticated password change", () => {
     await completeReset(oldReset).expect(410);
 
     const attempt = await issueReset(operator, subject).expect(201);
-    await completeReset(attempt).expect(500);
+    await completeReset(attempt).expect(503);
     expect((await store.get("users", subject.id)).credentialUpdatePending).toBe(PASSWORD_CHANGE_RECOVERY_REQUIRED);
     await passwordLogin(subject).expect(403);
     const recovery = await issueReset(operator, subject).expect(201);
@@ -299,14 +299,17 @@ describe("owner-authenticated password change", () => {
     await refresh(otherDevice).expect(401);
   });
 
-  it("does not let a platform admin reset a privileged account using the ordinary recovery route", async () => {
+  it("lets a different reauthenticated platform admin recover a privileged account without bypassing its authenticator", async () => {
     const subject = await account("admin");
     const caller = await signIn(subject);
     const otherAdmin = await signIn(await account("admin"));
     vi.spyOn(idp, "updateUser").mockRejectedValueOnce(new Error("Synthetic provider error"));
     await change(caller).expect(503);
-    await issueReset(otherAdmin, subject).expect(409);
+    const receipt = await issueReset(otherAdmin, subject).expect(201);
     await profile(caller).expect(401);
     await passwordLogin(subject).expect(403);
+    await completeReset(receipt).expect(200);
+    expect((await passwordLogin(subject, alternate).expect(200)).body.mfaRequired).toBe(true);
+    await signIn(subject, alternate);
   });
 });

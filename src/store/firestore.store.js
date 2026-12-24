@@ -1,4 +1,3 @@
-import { callCloudAi } from "../services/llm.service.js";
 import { FieldPath } from "firebase-admin/firestore";
 import { getDb } from "../config/firebase.js";
 import { httpError } from "../utils/http-error.js";
@@ -154,10 +153,6 @@ export function createFirestoreStore() {
     },
 
     async vectorSearch(name, vector, { limit = 5, field = "embedding" } = {}) {
-      if (env.llmDriver === "cloud" && name === "guidelineChunks") {
-        const json = await callCloudAi("searchGuidelines", { embedding: vector, limit });
-        return Array.isArray(json.chunks) ? json.chunks : [];
-      }
       try {
         const snapshot = await db.collection(name).findNearest(field, vector, {
           limit,

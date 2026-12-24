@@ -1,7 +1,7 @@
 import { STAFF_ROLES } from "./roles.js";
 
 // Sign-in stays blocked in this state; the existing authorized reset workflow
-// may resolve an uncertain self-service provider write for non-admin accounts.
+// may resolve an uncertain provider write with reauthentication by a different platform admin.
 export const PASSWORD_CHANGE_RECOVERY_REQUIRED = "password_change_recovery_required";
 
 /**

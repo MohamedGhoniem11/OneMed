@@ -4,9 +4,7 @@ import app from "../../src/app.js";
 import { createSession } from "../../src/services/session.service.js";
 import { getStore } from "../../src/store/index.js";
 import { createNfc } from "../../src/services/token.service.js";
-import * as retrieval from "../../src/services/guideline-retrieval.service.js";
 import * as audit from "../../src/services/audit.service.js";
-import { FIRST_AID_GUIDELINES } from "../../src/data/first-aid-guidelines.js";
 
 const api = request(app);
 const P1 = "user_emergency_patient";
@@ -27,7 +25,6 @@ beforeAll(async () => {
     privacy: { showBloodGroup: true, showAllergies: true, showChronicConditions: true, showMedications: false, showEmergencyContacts: true, aiChatbotEnabled: true },
     createdAt: new Date(),
   });
-  for (const article of FIRST_AID_GUIDELINES) await store.set("guidelineChunks", article.id, article);
   const session = await createSession({ id: P1, role: "patient", email: "emergency@test.example" });
   patientToken = session.accessToken;
 });
@@ -69,85 +66,17 @@ describe("M4 emergency public page and first-aid chatbot", () => {
     expect(res.body.visible.emergencyContacts).toBeUndefined();
   });
 
-  it("returns source-linked seizure first aid without serving stored draft text or contacting a model", async () => {
+  it("keeps explicit bilingual quick answers working, without model calls", async () => {
     const fetcher = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network disabled in AI tests"));
-    const res = await api.post("/api/emergency/" + emergencyToken + "/chat")
-      .send({ message: "Someone is shaking on the floor and may have epilepsy", language: "en" })
-      .expect(200);
-    expect(res.body.text).toContain("Call emergency services (123)");
-    expect(res.body.text).toContain("dispatcher's instructions");
-    expect(res.body.references).toContainEqual(expect.objectContaining({
-      url: expect.stringMatching(/^https:\/\//),
-    }));
-    expect(res.body.reviewStatus).toBe("needs_physician_review");
-    expect(res.body.disclaimer).toContain("not an assessment");
-    expect(res.body).toMatchObject({ mode: "offline", scope: "first_aid", language: "en", emergencyNumber: "123" });
-    expect(res.body.contentBasis).toBe("public_first_aid_reference");
-    expect(res.body.text).toMatch(/cushion (?:the|their) head/i);
-    expect(res.body.text).toMatch(/not restrain/i);
-    for (const privateValue of ["Emergency Patient", "Latex", "Asthma", P1]) {
-      expect(JSON.stringify(res.body)).not.toContain(privateValue);
+    for (const language of ["en", "ar"]) {
+      const res = await api.post("/api/emergency/" + emergencyToken + "/chat")
+        .send({ preset: "seizure", language }).expect(200);
+      expect(res.body).toMatchObject({ mode:"preset", scope:"first_aid", language, reviewStatus:"needs_physician_review" });
+      expect(res.body.text.length).toBeGreaterThan(50);
+      expect(res.body.references.length).toBeGreaterThan(0);
+      expect(JSON.stringify(res.body)).not.toContain("Emergency Patient");
     }
     expect(fetcher).not.toHaveBeenCalled();
-  });
-
-  it("acknowledges a knowledge gap and never guesses", async () => {
-    const res = await api.post(`/api/emergency/${emergencyToken}/chat`)
-      .send({ message: "What is the patient's income and insurance policy number?", language: "en" })
-      .expect(200);
-    expect(res.body.scope).toBe("out_of_scope");
-    expect(res.body.text).toContain("I can help with simple first-aid steps only");
-    expect(res.body.text).toMatch(/call emergency services \(123\)/i);
-    expect(res.body.confidence).toBe("Knowledge Gap");
-  });
-
-  it("never refuses a possible emergency or self-harm message", async () => {
-    const emergency = await api.post(`/api/emergency/${emergencyToken}/chat`)
-      .send({ message: "He is in cardiac arrest, help!", language: "en" }).expect(200);
-    expect(emergency.body.scope).toBe("emergency");
-    expect(emergency.body.text).toContain("Call emergency services (123)");
-    const selfHarm = await api.post(`/api/emergency/${emergencyToken}/chat`)
-      .send({ message: "أريد أن أؤذي نفسي", language: "ar" }).expect(200);
-    expect(selfHarm.body.scope).toBe("emergency");
-    expect(selfHarm.body.text).toContain("١٢٣");
-  });
-
-  it("gives acute symptoms priority and uses the message language for emergency dispatch", async () => {
-    const acute = await api.post("/api/emergency/" + emergencyToken + "/chat")
-      .send({ message: "We were discussing a movie and now she has chest pain.", language: "en" }).expect(200);
-    expect(acute.body.scope).toBe("emergency");
-    expect(acute.body.text).toContain("123");
-    const arabic = await api.post("/api/emergency/" + emergencyToken + "/chat")
-      .send({ message: "حد مش بيتنفس، help", language: "en" }).expect(200);
-    expect(arabic.body.scope).toBe("emergency");
-    expect(arabic.body.language).toBe("ar");
-    expect(arabic.body.text).toContain("١٢٣");
-  });
-
-  it("gives scene safety and one follow-up for an ambiguous question", async () => {
-    const vague = await api.post("/api/emergency/" + emergencyToken + "/chat")
-      .send({ message: "Can someone help?", language: "en" }).expect(200);
-    expect(vague.body).toMatchObject({ scope: "unclear", followUp: true });
-    expect(vague.body.text).toContain("Make sure it is safe to approach");
-    expect(vague.body.text.split("?")).toHaveLength(2);
-    expect(vague.body.text).not.toContain("could not find");
-  });
-
-  it("retains dispatcher guidance and a retry flag when an uncovered topic lookup fails", async () => {
-    vi.spyOn(retrieval, "retrieveGuidelines").mockRejectedValueOnce(new Error("Synthetic lookup failure"));
-    const failed = await api.post("/api/emergency/" + emergencyToken + "/chat")
-      .send({ message: "ما الإسعافات الأولية لكسر محتمل؟", language: "ar" }).expect(200);
-    expect(failed.body).toMatchObject({ scope: "first_aid", mode: "fallback", retryable: true, followUp: true });
-    expect(failed.body.text).toContain("١٢٣");
-    expect(failed.body.error).toContain("تعذر");
-    expect(JSON.stringify(failed.body)).not.toContain("Synthetic lookup failure");
-  });
-
-  it("answers Arabic first-aid questions in Arabic with the 123 lead", async () => {
-    const res = await api.post(`/api/emergency/${emergencyToken}/chat`)
-      .send({ message: "شخص عنده تشنج، ماذا أفعل؟", language: "ar" }).expect(200);
-    expect(res.body.scope).toBe("first_aid");
-    expect(res.body.text).toContain("١٢٣");
   });
 
   it("rejects invalid tokens and empty messages", async () => {

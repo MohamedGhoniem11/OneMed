@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
+import { useRecoveryCopy } from '../../../auth/recovery-copy';
 import './admin.css';
 
 export function AdminPage({ title, description, actions, children, sheetDialogs = false, className = '' }: {
@@ -57,12 +58,12 @@ export function AdminDialog({ title, description, onClose, children, footer, pre
   </dialog>;
 }
 
-export type AccountLinkKind = 'invite' | 'reset';
+export type AccountLinkKind = 'invite' | 'reset' | 'pin';
 export type AccountLinkReceipt = { acceptPath: string; expiresAt: string };
 
 export function trustedAccountLink(path: string, origin: string, kind?: AccountLinkKind): string | null {
-  const match = /^\/(accept-invite|reset-password)#token=[A-Za-z0-9_-]{43}$/.exec(path);
-  if (!match || (kind && (match[1] === 'accept-invite' ? 'invite' : 'reset') !== kind)) return null;
+  const match = /^\/(accept-invite|reset-password|reset-pin)#token=[A-Za-z0-9_-]{43}$/.exec(path);
+  if (!match || (kind && (match[1] === 'accept-invite' ? 'invite' : match[1] === 'reset-pin' ? 'pin' : 'reset') !== kind)) return null;
   try {
     const base = new URL(origin);
     if (!['https:', 'http:'].includes(base.protocol)) return null;
@@ -79,13 +80,18 @@ export function AdminReceipt({ receipt, onClose, kind }: {
   const [copy, setCopy] = useState<'idle' | 'done' | 'manual'>('idle');
   const input = useRef<HTMLInputElement>(null);
   const path = typeof receipt.acceptPath === 'string' ? receipt.acceptPath : '';
-  const type = kind ?? (path.startsWith('/reset-password#') ? 'reset' : 'invite');
+  const c = useRecoveryCopy();
+  useEffect(() => {
+    window.addEventListener('pagehide',onClose);
+    return () => window.removeEventListener('pagehide',onClose);
+  }, [onClose]);
+  const type = kind ?? (path.startsWith('/reset-password#') ? 'reset' : path.startsWith('/reset-pin#') ? 'pin' : 'invite');
   const link = trustedAccountLink(path, window.location.origin, type);
   const expires = new Date(receipt.expiresAt);
   const date = Number.isFinite(expires.getTime())
     ? new Intl.DateTimeFormat(i18n.resolvedLanguage ?? 'en', { dateStyle: 'medium', timeStyle: 'short' }).format(expires)
     : null;
-  const label = t(type === 'invite' ? 'adminCopyInvite' : 'adminCopyReset');
+  const label = type === 'pin' ? c.pinCopy : t(type === 'invite' ? 'adminCopyInvite' : 'adminCopyReset');
   async function copyLink() {
     if (!link) return;
     try {
@@ -97,7 +103,7 @@ export function AdminReceipt({ receipt, onClose, kind }: {
       setCopy('manual');
     }
   }
-  return <AdminDialog title={t(type === 'invite' ? 'adminInviteReady' : 'adminResetReady')} onClose={onClose}
+  return <AdminDialog title={type === 'pin' ? c.pinReady : t(type === 'invite' ? 'adminInviteReady' : 'adminResetReady')} onClose={onClose}
       description={t('adminShareManually')}>
     {link ? <>
       {date && <p>{t('adminLinkExpiry', { date })}</p>}

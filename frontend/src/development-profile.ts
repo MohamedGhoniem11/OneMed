@@ -14,3 +14,4 @@ export function developmentSessionKey(profile: DevelopmentProfile) {
   if (profile === 'demo' || profile === 'fallback') return 'onemed.showcase-v4.session';
   return 'onemed.session';
 }
+

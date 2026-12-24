@@ -12,7 +12,7 @@ import { setLang } from '../i18n';
 
 const api = vi.hoisted(() => ({
   emergencyProfile: vi.fn(),
-  emergencyChat: vi.fn<(token:string,text:string,language:string)=>Promise<AssistantReply>>(),
+  emergencyChatStream: vi.fn<(token:string,text:string,language:string,options:unknown)=>Promise<AssistantReply>>(),
   clinicalSummary: vi.fn(),
   reportIssue: vi.fn(),
   listPrescriptions: vi.fn(),
@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   confirmPrescription: vi.fn(),
 }));
 vi.mock('../api/client', () => api);
+vi.mock('../api/emergency-stream', () => ({emergencyChatStream:api.emergencyChatStream}));
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({ session: { user: { uid:'fixture-doctor', role:'doctor' } } }),
 }));
@@ -58,7 +59,7 @@ describe('Plan 04: assistant and draft review', () => {
 
   it('public responder sees the configured call number and retries the same request without duplicating it', async () => {
     api.emergencyProfile.mockResolvedValue({ emergencyNumber:'12345', visible:{initials:'S.P'}, settings:{aiChatbotEnabled:true} });
-    api.emergencyChat.mockRejectedValueOnce({status:503}).mockResolvedValueOnce({
+    api.emergencyChatStream.mockRejectedValueOnce({status:503}).mockResolvedValueOnce({
       text:'Fixture navigation response.', confidence:'High', sources:['Official reference fixture'], reviewStatus:'needs_physician_review',
     });
     await render(<Routes><Route path="/emergency/:token" element={<EmergencyPage/>}/></Routes>,'/emergency/fixture');
@@ -77,8 +78,10 @@ describe('Plan 04: assistant and draft review', () => {
     await act(async () => send.click());
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('temporarily unavailable');
     await click('Retry');
-    expect(api.emergencyChat.mock.calls).toEqual([
-      ['fixture','Collapse and not breathing','en'], ['fixture','Collapse and not breathing','en'],
+    expect(api.emergencyChatStream.mock.calls).toEqual([
+      ...Array.from({length:2},() => ['fixture','Collapse and not breathing','en',expect.objectContaining({
+        signal:expect.any(AbortSignal), onChunk:expect.any(Function),
+      })]),
     ]);
     expect(host.querySelectorAll('.chat-log .me')).toHaveLength(1);
     const chat = host.querySelector('.chat-log')?.textContent;

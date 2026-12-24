@@ -61,6 +61,7 @@ const PlatformUsersPage = lazy(() => import('./pages/admin/platform-ops').then((
 const PlatformAuditPage = lazy(() => import('./pages/admin/platform-ops').then((m) => ({ default: m.PlatformAuditPage })));
 const PlatformIntegrationsPage = lazy(() => import('./pages/admin/platform-ops').then((m) => ({ default: m.PlatformIntegrationsPage })));
 const AccountSecuritySettings = lazy(() => import('./auth/AccountSecuritySettings'));
+const RecoveryRequestPage = lazy(() => import('./pages/admin/RecoveryRequestPage').then(m => ({default:m.RecoveryRequestPage})));
 const AccountCredentialPage = lazy(() => import('./pages/admin/AccountCredentialPage').then(m => ({ default: m.AccountCredentialPage })));
 
 function NoAccess({ missing = false }: { missing?: boolean }) {
@@ -111,9 +112,11 @@ function Root() {
         never sees the authenticated navigation on an emergency page. */}
     <Route path="/" element={session ? <Navigate to="/app" replace/> : <Landing/>}/>
     <Route path="/login" element={<Login/>}/>
+    <Route path="/request-account-recovery" element={<RecoveryRequestPage/>}/>
     <Route path="/register" element={<Register/>}/>
     <Route path="/accept-invite" element={<AccountCredentialPage key="invite" kind="invite"/>}/>
     <Route path="/reset-password" element={<AccountCredentialPage key="reset" kind="reset"/>}/>
+    <Route path="/reset-pin" element={<AccountCredentialPage key="pin" kind="pin"/>}/>
     <Route path="/privacy" element={<PrivacyPage/>}/>
     <Route path="/terms" element={<TermsPage/>}/>
     <Route path="/emergency/:token" element={<EmergencyPage/>}/>

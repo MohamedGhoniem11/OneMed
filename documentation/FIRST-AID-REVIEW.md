@@ -1,6 +1,6 @@
-# Review-only bilingual first-aid corpus
+# Historical first-aid review record
 
-**Release gate: pending independent review by an Arabic-speaking physician.** Nothing in the corpus is approved for live medical guidance. Do not publish the draft prose, expose it in an API response, or send it to a hosted model. Reviewing or testing a build does not constitute medical approval.
+**Status (2026-12-24):** The public AI corpus and retrieval services have been removed. This record is retained as historical source and review evidence, not an active chatbot configuration. The separate Quick Answers remain pending independent bilingual clinical review.
 
 The files in this repository handle academic, synthetic evaluation. The application must direct a possible emergency to the configured local emergency service without delaying for retrieval, a link, sign-in, or language selection. Draft topic labels, lexical search hints and official references may help classify a topic and provide an optional source. A failed or weak match must never present an arbitrary neighboring topic as medical guidance.
 
@@ -8,7 +8,7 @@ The responder may separately provide short, general first-aid directions based o
 
 ## Corpus format
 
-`src/data/first-aid-guidelines.js` exports `FIRST_AID_GUIDELINES`. Each of the 15 topics has an English and Arabic record. All 30 records have `reviewStatus: "needs_physician_review"`; no record is approved. `topic`, language, source URL and section are explicit; each version identifies a draft, not approval or a guideline publication date. Text is original dispatcher-first review material, not reproduced source text or a localized clinical protocol.
+The retired corpus had 15 bilingual topic pairs (30 pending-review rows). It is no longer bundled or seeded. The static Quick Answers have their own source inventory.
 
 | English topic | Arabic draft label | Reference and section |
 | --- | --- | --- |

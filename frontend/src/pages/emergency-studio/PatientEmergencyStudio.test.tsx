@@ -23,7 +23,7 @@ vi.mock('./NfcWriter', () => ({
   NfcWriter: ({ url }: {url: string | null}) => url ? <span>Ready to write</span> : <span>QR fallback</span>,
 }));
 
-const defaults: EmergencyPrivacyChoices = { showInitials: false, showBloodType: false, showAllergies: false,
+const defaults: EmergencyPrivacyChoices = { showFullName: false, showInitials: false, showBloodType: false, showAllergies: false,
   showConditions: false, showMedications: false, showContacts: false, showPhysician: false, aiChatbotEnabled: false };
 const date = (offset: number) => new Date(Date.now() + offset).toISOString();
 const snapshot = (data: Partial<EmergencyStudioSnapshot> = {}): EmergencyStudioSnapshot => ({
@@ -76,12 +76,13 @@ describe('Emergency Studio', () => {
     await act(async () => target!.querySelector<HTMLInputElement>('[role="switch"]')!.click());
   }
 
-  it('lists eight independent off switches and only shows the authoritative responder projection on save', async () => {
+  it('defaults to hidden identity and seven independent off switches and only shows the authoritative responder projection on save', async () => {
     const response = { ...snapshot(), visible: { allergies: ['Fixture allergy'] }, settings: { ...defaults, showAllergies: true } };
     mock.patch.mockResolvedValue(response);
     await render();
     const switches = [...host.querySelectorAll<HTMLInputElement>('[role="switch"]')];
-    expect(switches).toHaveLength(8);
+    expect(switches).toHaveLength(7);
+    expect(host.querySelector<HTMLSelectElement>('.studio-name-choice select')?.value).toBe('hidden');
     expect(switches.every(control => !control.checked)).toBe(true);
     expect(preview().textContent).toContain('Call 123');
     expect(preview().querySelector('a[href^="tel:"]')).toBeNull();

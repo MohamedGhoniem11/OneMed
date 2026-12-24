@@ -1,4 +1,6 @@
-import { emergencyNumber } from "./ai-policy.service.js";
+import { normalizeFullName, validFullName } from "../../shared/person-names.js";
+import { env } from "../config/env.js";
+const emergencyNumber = env.emergencyNumber;
 import { patientSchema } from "../schemas/patient.schema.js";
 import { privacyUpdateSchema } from "../schemas/emergency.schema.js";
 
@@ -9,7 +11,10 @@ export const DEFAULT_PRIVACY = Object.freeze(Object.fromEntries(EMERGENCY_PRIVAC
 export function privacyOf(patient) {
   // Legacy values included implicit disclosures and are not evidence of opt-in.
   const consent = patient?.emergencyPrivacy;
-  return Object.fromEntries(EMERGENCY_PRIVACY_KEYS.map((key) => [key, consent?.[key] === true]));
+  const settings = Object.fromEntries(EMERGENCY_PRIVACY_KEYS.map((key) => [key, consent?.[key] === true]));
+  // Initials and the separately consented full name are mutually exclusive.
+  if (settings.showFullName) settings.showInitials = false;
+  return settings;
 }
 
 function text(value, limit) {
@@ -61,11 +66,18 @@ function contactsOf(patient) {
 }
 
 /** One allowlisted projection for authenticated preview and responder copies. */
-export function projectEmergency(patient) {
+export function projectEmergency(patient, account = null) {
   const settings = privacyOf(patient);
   const visible = {};
-  if (settings.showInitials) {
-    const initials = initialLetters(patient.name || patient.fullName);
+  // Never derive a full name from a profile copy, combined legacy string, e-mail or ID.
+  if (settings.showFullName && account?.role === "patient") {
+    const sharedName = {};
+    for (const [locale, key] of [["en", "nameEn"], ["ar", "nameAr"]]) {
+      if (validFullName(account[key], locale)) sharedName[locale] = normalizeFullName(account[key]);
+    }
+    if (Object.keys(sharedName).length) visible.sharedName = sharedName;
+  } else if (settings.showInitials) {
+    const initials = initialLetters(account?.nameEn || patient.name || patient.fullName || account?.name);
     if (initials) visible.initials = initials;
   }
   if (settings.showBloodType && patientSchema.fields.bloodGroup.enum.includes(patient.bloodGroup)) {

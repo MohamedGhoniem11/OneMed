@@ -1,4 +1,4 @@
-// guidelineChunks/{autoId} — curated first-aid KB with citations (OQ15).
+// guidelineChunks/{autoId} — scoped clinician reference metadata.
 export const guidelineChunkSchema = {
   collection: "guidelineChunks",
   fields: {
@@ -10,7 +10,7 @@ export const guidelineChunkSchema = {
     tags: { type: "array", of: { type: "string", max: 40 }, max: 20 },
     version: { type: "string", required: true, max: 30 },
     topic: { type: "string", required: true, max: 80 },
-    scope: { type: "string", required: true, enum: ["public-first-aid"] },
+    scope: { type: "string", required: true, enum: ["doctor-navigation"] },
     title: { type: "string", required: true, max: 120 },
     reviewStatus: { type: "string", required: true, enum: ["needs_physician_review", "approved"] },
     embeddingModel: { type: "string", max: 100 },

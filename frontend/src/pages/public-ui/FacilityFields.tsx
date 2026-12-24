@@ -1,3 +1,4 @@
+import { SecretInput } from '../../components/SecretInput';
 import { useState } from 'react';
 import { Field } from '../../components/ui';
 import { type Facility, type StaffRole } from './staff-registration-api';
@@ -21,7 +22,7 @@ export function TemporaryActivationInput({value,set,onToggle}:{value:string;set:
   const c=useFacilityCopy();
   const [enabled,enable]=useState(false);
   return <div><label><input type="checkbox" checked={enabled} onChange={e=>{enable(e.target.checked);onToggle?.(e.target.checked);if(!e.target.checked)set('');}}/> {c.trOptional}</label>
-    {enabled && <Field label={c.trAdmin} hint={c.trHint}><input className="input" dir="ltr" name="temporaryPassword" type="password"
+    {enabled && <Field label={c.trAdmin} hint={c.trHint}><SecretInput className="input" dir="ltr" name="temporaryPassword"
       autoComplete="new-password" required minLength={12} maxLength={100} value={value} onChange={e=>set(e.target.value)}/></Field>}
   </div>;
 }

@@ -3,7 +3,7 @@ import type { EmergencyPrivacyChoices, EmergencyPrivacySnapshot } from '../../ap
 import { updateEmergencyPrivacy } from '../../api/client';
 
 export const privacyKeys = [
-  'showInitials', 'showBloodType', 'showAllergies', 'showConditions',
+  'showFullName', 'showInitials', 'showBloodType', 'showAllergies', 'showConditions',
   'showMedications', 'showContacts', 'showPhysician', 'aiChatbotEnabled',
 ] as const satisfies readonly (keyof EmergencyPrivacyChoices)[];
 
@@ -51,6 +51,9 @@ export function useEmergencyPrivacy(initial: StudioPrivacyRead | null, online: b
     changes, pending, failed, saved: Boolean(saved),
     choose: (key: keyof EmergencyPrivacyChoices, enabled: boolean) => {
       setChanges(previous => ({ ...previous, [key]: enabled }));
+    },
+    chooseName: (choice: 'hidden' | 'initials' | 'full') => {
+      setChanges(previous => ({ ...previous, showFullName: choice === 'full', showInitials: choice === 'initials' }));
     },
     retry: () => setFailed(false),
   };

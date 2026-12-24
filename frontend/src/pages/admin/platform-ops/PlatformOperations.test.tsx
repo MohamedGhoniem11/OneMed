@@ -108,17 +108,59 @@ describe('Plan 09 platform operations', () => {
     await click('Create password reset link');
     expect(host.querySelector('dialog')?.textContent).toContain('No email is sent');
     expect(api.adminApi.mock.calls.filter(([path]) => path === '/admin/accounts/password-reset')).toHaveLength(0);
+    expect(button('Create password reset link').disabled).toBe(true);
+    await enter(field<HTMLSelectElement>('Reason for recovery'),'owner_request');
+    await enter(field<HTMLInputElement>('Your administrator password'),'Synthetic-Operator-Proof');
     await click('Create password reset link');
     expect(api.adminApi.mock.lastCall).toEqual(['/admin/accounts/password-reset', expect.objectContaining({
-      method: 'POST', body: { accountId: patient.id },
+      method: 'POST', body: { accountId: patient.id, reason:'owner_request', currentPassword:'Synthetic-Operator-Proof' },
     })]);
     const input = host.querySelector<HTMLInputElement>('dialog input[readonly]');
     expect(input?.value).toBe(window.location.origin + '/reset-password#token=' + receiptToken);
     expect(location.href).not.toContain(receiptToken);
+    expect(host.innerHTML).not.toContain('Synthetic-Operator-Proof');
     expect(JSON.stringify(localStorage)).not.toContain(receiptToken);
     expect(JSON.stringify(sessionStorage)).not.toContain(receiptToken);
     await click('Done');
     expect(host.querySelector('dialog')).toBeNull();
+  });
+
+  it('allows a different active system admin to recover their PIN, but never shows recovery actions on self', async () => {
+    api.adminApi.mockImplementation(async path => path.endsWith('/pin-reset')
+      ? { acceptPath:'/reset-pin#token=' + receiptToken, expiresAt:'2099-01-01T12:00:00Z', delivery:'manual' }
+      : {users:[self,target],nextCursor:null});
+    await render(<PlatformUsersPage/>);
+    await click('View account',row(self.name));
+    expect(host.querySelector('dialog')?.textContent).not.toContain('Create PIN reset link');
+    await click('Close',host.querySelector('dialog')!);
+    await click('View account',row(target.name));
+    await click('Create PIN reset link');
+    await enter(field<HTMLSelectElement>('Reason for recovery'),'forgotten');
+    await enter(field<HTMLInputElement>('Your administrator password'),'Synthetic-Operator-Proof');
+    await click('Create PIN reset link');
+    expect(api.adminApi.mock.lastCall).toEqual(['/admin/accounts/pin-reset',expect.objectContaining({
+      method:'POST',body:{accountId:target.id,reason:'forgotten',currentPassword:'Synthetic-Operator-Proof'},
+    })]);
+    expect(host.querySelector('dialog')?.textContent).toContain('PIN reset link ready');
+    expect(host.querySelector<HTMLInputElement>('dialog input[readonly]')?.value)
+      .toBe(window.location.origin + '/reset-pin#token=' + receiptToken);
+    await act(async () => {window.dispatchEvent(new Event('pagehide'));});
+    expect(host.querySelector('dialog')).toBeNull();
+  });
+
+  it('never presents an unsafe or mismatched recovery receipt', async () => {
+    api.adminApi.mockImplementation(async path => path.endsWith('/pin-reset')
+      ? { acceptPath:'/reset-password#token=' + receiptToken, expiresAt:'2099-01-01T12:00:00Z', delivery:'manual' }
+      : {users:[patient],nextCursor:null});
+    await render(<PlatformUsersPage/>);
+    await click('View account',row(patient.name)); await click('Create PIN reset link');
+    await enter(field<HTMLSelectElement>('Reason for recovery'),'forgotten');
+    await enter(field<HTMLInputElement>('Your administrator password'),'Synthetic-Operator-Proof');
+    await click('Create PIN reset link');
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('not confirmed');
+    expect(host.querySelector('dialog input[readonly]')).toBeNull();
+    expect(host.innerHTML).not.toContain(receiptToken);
+    expect(field<HTMLInputElement>('Your administrator password').value).toBe('');
   });
 
   it('does not export the whole audit from security view and downloads only a selected category using the vetted server Blob', async () => {

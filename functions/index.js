@@ -5,7 +5,6 @@
 import { onRequest } from "firebase-functions/v2/https";
 import { setGlobalOptions } from "firebase-functions/v2";
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
 import { internalRequestStatus } from "./internal-request.js";
 
 initializeApp();
@@ -95,36 +94,5 @@ export const embed = onRequest({ cors: false }, async (req, res) => {
     return res.json({ values, model: EMBED_MODEL, dimensions });
   } catch {
     return res.status(502).json({ message: "AI embeddings are unavailable" });
-  }
-});
-
-/** Small bounded array comparison for the curated corpus; no provider call. */
-export const searchGuidelines = onRequest({ cors: false }, async (req, res) => {
-  const body = readBody(req, res);
-  if (!body) return;
-  const query = normalizedVector(body.embedding);
-  const limit = body.limit ?? 5;
-  if (!query || !Number.isInteger(limit) || limit < 1 || limit > 10) {
-    res.status(400).json({ message: "Invalid guideline search" });
-    return;
-  }
-  try {
-    const snapshot = await getFirestore().collection("guidelineChunks").limit(500).get();
-    const results = [];
-    for (const doc of snapshot.docs) {
-      const data = doc.data();
-      if (data.scope !== "public-first-aid" || data.reviewStatus !== "approved" || data.embeddingModel !== EMBED_MODEL
-          || data.embeddingDimensions !== dimensions) continue;
-      const embedding = normalizedVector(data.embedding);
-      if (!embedding) continue;
-      const score = query.reduce((sum, value, i) => sum + value * embedding[i], 0);
-      if (score <= 0) continue;
-      const { text, source, language, url, section, tags, topic, topics, scope, version, reviewStatus, embeddingModel, embeddingDimensions } = data;
-      results.push({ id: doc.id, text, source, language, url, section, tags, topic, topics, scope, version,
-        reviewStatus, embeddingModel, embeddingDimensions, score });
-    }
-    return res.json({ chunks: results.sort((a, b) => b.score - a.score).slice(0, limit) });
-  } catch {
-    return res.status(502).json({ message: "Guideline search is unavailable" });
   }
 });

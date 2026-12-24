@@ -3,8 +3,10 @@ import { ROLES } from "../constants/roles.js";
 import { authenticate, requireRole } from "../middleware/auth.js";
 import { authLimiter } from "../middleware/rate-limit.js";
 import { getStore } from "../store/index.js";
-import { accountSummary, changeManagedAccount, issuePasswordReset, issueStaffInvite } from "../services/admin-accounts.service.js";
+import { accountSummary, changeManagedAccount, issueStaffInvite } from "../services/admin-accounts.service.js";
 import { httpError } from "../utils/http-error.js";
+import { issueAccountRecovery } from "../services/account-recovery.service.js";
+import { listRecoveryRequests, reviewRecoveryRequest } from "../services/recovery-requests.service.js";
 import { parseLimit } from "../utils/query.js";
 
 const router = Router();
@@ -76,9 +78,19 @@ function command(req, extraFields = []) {
   return req.body;
 }
 
-router.post("/password-reset", authLimiter, action(async (req, res) => {
-  const { accountId } = command(req);
-  res.status(201).json(await issuePasswordReset(req.user.uid, accountId));
+for (const kind of ["password", "pin"]) {
+  router.post("/" + kind + "-reset", authLimiter, action(async (req, res) => {
+    const input = command(req, ["currentPassword", "reason"]);
+    res.status(201).json(await issueAccountRecovery(kind, req.userRecord, req.session, input));
+  }));
+}
+
+router.get("/recovery-requests", action(async (req, res) => {
+  res.json(await listRecoveryRequests(req.query));
+}));
+router.post("/recovery-requests/review", authLimiter, action(async (req, res) => {
+  if (Object.keys(req.query).length) throw httpError(400, "Recovery details must be sent in the request body.");
+  res.json(await reviewRecoveryRequest(req.userRecord, req.session, req.body));
 }));
 
 router.post("/status", action(async (req, res) => {

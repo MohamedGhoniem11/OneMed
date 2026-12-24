@@ -21,7 +21,6 @@
     "test:ocr:accuracy": "node scripts/ocr-accuracy.mjs",
     "seed": "node scripts/seed-guard.mjs",
     "mfa": "node scripts/mfa-code.mjs",
-    "seed:guidelines": "node scripts/seed-guidelines.mjs",
     "dev:all": "node scripts/dev-all.mjs",
     "dev:demo": "node scripts/dev-all.mjs --demo",
     "dev:password-only": "node scripts/dev-all.mjs --demo --temporary",
@@ -67,6 +66,11 @@
   "overrides": {
     "nodemon": {
       "minimatch": "11.0.20"
-    }
+    },
+    "firebase-admin": {
+      "jwks-rsa": {
+       "jose": "5.10.0"
+     }
+   }
   }
 }

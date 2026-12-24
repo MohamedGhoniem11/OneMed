@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../auth/AuthContext';
 import { Empty, Skeleton, useToast } from '../../../components/ui';
-import { AdminPage, AdminProblem, AdminReceipt, trustedAccountLink } from '../shared';
+import { AdminPage, AdminProblem, AdminReceipt } from '../shared';
 import {
-  assignAdmin, EMPTY_ACCOUNTS, issueReset, organizationRole, searchAccounts, setAccountStatus,
-  type Account, type AccountFilters, type ResetReceipt,
+  assignAdmin, EMPTY_ACCOUNTS, organizationRole, searchAccounts, setAccountStatus,
+  type Account, type AccountFilters, type RecoveryKind, type ResetReceipt,
 } from './api';
 import { AccountFilterForm, AccountRow } from './AccountList';
 import { AccountConfirmation, AccountDetails, OrganizationAssignment, statusGate, type AccountCommand } from './AccountDialogs';
 import { useOpsCopy } from './copy';
 import { useOpsCursor, useOpsRead } from './useOpsRead';
+import { CredentialRecoveryDialog } from './CredentialRecoveryDialog';
+import { RecoveryRequestPanel } from './RecoveryRequestPanel';
 import { StaffRegistrationPanel } from './StaffRegistrationPanel';
 
 type Dialog = { kind: 'detail' | 'assign'; account: Account }
   | { kind: 'confirm'; account: Account; command: AccountCommand }
-  | { kind: 'receipt'; receipt: ResetReceipt };
+  | { kind:'recovery'; account:Account; credential:RecoveryKind }
+  | { kind:'receipt'; receipt:ResetReceipt; credential:RecoveryKind };
 
 function Accounts({ viewer }: { viewer: string }) {
   const { text: w } = useOpsCopy();
@@ -49,23 +52,13 @@ function Accounts({ viewer }: { viewer: string }) {
   const mutate = async (organizationId?: string) => {
     if (!current || write.current || !dialog || !viewer || current.id === viewer || failed) return;
     if (dialog.kind !== 'confirm' && dialog.kind !== 'assign') return;
-    if (dialog.kind === 'confirm' && dialog.command !== 'reset' && statusGate(current, viewer, confirmed)) return;
-    if (dialog.kind === 'confirm' && dialog.command === 'reset' &&
-        (current.role === 'admin' || current.status !== 'active')) return;
+    if (dialog.kind === 'confirm' && statusGate(current, viewer, confirmed)) return;
     if (dialog.kind === 'assign' && (current.status !== 'active' || current.organizationAdmin)) return;
     const abort = new AbortController();
     write.current = abort;
     setBusy(true);
     setFailed(false);
     try {
-      if (dialog.kind === 'confirm' && dialog.command === 'reset') {
-        const receipt = await issueReset(current.id, abort.signal);
-        if (abort.signal.aborted) return;
-        if (!trustedAccountLink(receipt.acceptPath, window.location.origin, "reset") ||
-            !(Date.parse(receipt.expiresAt) > Date.now())) throw new Error('Invalid reset receipt');
-        setDialog({ kind: 'receipt', receipt });
-        return;
-      }
       if (dialog.kind === 'confirm') {
         await setAccountStatus(current.id, dialog.command === 'deactivate' ? 'inactive' : 'active', abort.signal);
       } else {
@@ -90,6 +83,7 @@ function Accounts({ viewer }: { viewer: string }) {
   };
   return <AdminPage sheetDialogs title={w.usersTitle} description={w.usersDescription}>
     <StaffRegistrationPanel />
+    <RecoveryRequestPanel viewer={viewer}/>
     <AccountFilterForm draft={draft} onChange={setDraft} onSubmit={event => {
       event.preventDefault();
       paging.reset();
@@ -108,13 +102,16 @@ function Accounts({ viewer }: { viewer: string }) {
         onClick={() => paging.next(state.value!.nextCursor!)}>{w.next}</button>}
     </div>
     {dialog?.kind === 'detail' && <AccountDetails account={dialog.account} viewer={viewer} confirmedPeerAdmins={confirmed}
+      onRecover={credential => open({kind:'recovery',account:dialog.account,credential})}
       onClose={close} onChoose={command => open({ kind: 'confirm', account: dialog.account, command })}
       onAssign={() => open({ kind: 'assign', account: dialog.account })}/>}
     {dialog?.kind === 'confirm' && <AccountConfirmation command={dialog.command} busy={busy} failed={failed}
       onCancel={close} onConfirm={() => void mutate()}/>}
     {dialog?.kind === 'assign' && <OrganizationAssignment account={dialog.account} busy={busy} failed={failed}
       onCancel={close} onConfirm={id => void mutate(id)}/>}
-    {dialog?.kind === 'receipt' && <AdminReceipt receipt={dialog.receipt} kind="reset" onClose={close}/>}
+    {dialog?.kind === 'recovery' && <CredentialRecoveryDialog account={dialog.account} kind={dialog.credential}
+      onClose={close} onReceipt={receipt => setDialog({kind:'receipt',credential:dialog.credential,receipt})}/>}
+    {dialog?.kind === 'receipt' && <AdminReceipt receipt={dialog.receipt} kind={dialog.credential} onClose={close}/>}
   </AdminPage>;
 }
 
